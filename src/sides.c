@@ -6,7 +6,8 @@
  *   REMOVE  local u8                                   a guest's device gone, to the host
  *   INPUT   local u8, input u8                         a press on a guest's device, to the host
  *   STATE   open u8, done u8, the teams' names (each length u8, bytes), devices u8, then each:
- *           owner u8, local u8, team + 1 u8, ready u8, name     the host's, to every guest */
+ *           owner u8, local u8, team + 1 u8, ready u8, name     the host's, to every guest; then for each team
+ *           its jerseys u8, the one chosen u8, their names (a host from before jerseys sends none: no choice) */
 #include "overbar/sides.h"
 #include <stdio.h>
 #include <string.h>
@@ -42,7 +43,7 @@ void ob_sides_init(ob_sides *s, const ob_sides_game *g, int me, void (*send)(voi
 
 /* ---- the messages ---- */
 
-typedef struct wr { uint8_t b[16 + OB_SIDES_MAX_TEAMS * 25 + OB_SIDES_MAX_DEVICES * 28]; size_t n; } wr;
+typedef struct wr { uint8_t b[16 + OB_SIDES_MAX_TEAMS * (25 + 2 + OB_SIDES_MAX_JERSEYS * 25) + OB_SIDES_MAX_DEVICES * 28]; size_t n; } wr;
 static void w8(wr *w, int v) { if (w->n < sizeof w->b) w->b[w->n++] = (uint8_t)v; }
 static void wstr(wr *w, const char *s) { size_t i, n = strlen(s); w8(w, (int)n); for (i = 0; i < n; i++) w8(w, s[i]); }
 
@@ -68,6 +69,10 @@ static void send_state(ob_sides *s, int to)
     for (i = 0; i < s->n; i++) {
         const ob_sides_device *d = &s->d[i];
         w8(&w, d->owner); w8(&w, d->local); w8(&w, d->team + 1); w8(&w, d->ready); wstr(&w, d->name);
+    }
+    for (t = 0; t < s->g.teams; t++) {
+        w8(&w, s->jerseys[t]); w8(&w, s->jersey[t]);
+        for (i = 0; i < s->jerseys[t]; i++) wstr(&w, s->jersey_name[t][i]);
     }
     s->send(s->send_ud, to, w.b, w.n);
 }
@@ -221,6 +226,24 @@ static void commit(ob_sides *s)
     if (s->g.apply) s->g.apply(s->g.ud, seat, n);
 }
 
+void ob_sides_set_jerseys(ob_sides *s, int team, const char *const *names, int n)
+{
+    int i;
+    if (!s->host || team < 0 || team >= s->g.teams) return;
+    if (n < 0 || !names) n = 0;
+    if (n > OB_SIDES_MAX_JERSEYS) n = OB_SIDES_MAX_JERSEYS;
+    for (i = 0; i < n; i++) name_copy(s->jersey_name[team][i], names[i], 64);
+    s->jerseys[team] = n;
+    s->jersey[team] = 0;
+    changed(s);
+}
+
+int ob_sides_jersey(const ob_sides *s, int team)
+{
+    if (team < 0 || team >= s->g.teams || s->jerseys[team] < 2) return 0;
+    return s->jersey[team];
+}
+
 /* (the deciding machine) an input from a device; 1 when used */
 static int apply(ob_sides *s, int owner, int local, int in)
 {
@@ -230,6 +253,13 @@ static int apply(ob_sides *s, int owner, int local, int in)
     if (i < 0) return 1;
     d = &s->d[i];
     switch (in) {
+    case MDRT_MENU_UP:
+    case MDRT_MENU_DOWN:                               /* its team's jersey: the next, or the one before */
+        if (d->team == OB_SIDES_MIDDLE || s->jerseys[d->team] < 2) return 1;
+        to = s->jersey[d->team] + (in == MDRT_MENU_DOWN ? 1 : s->jerseys[d->team] - 1);
+        s->jersey[d->team] = to % s->jerseys[d->team];
+        changed(s);
+        return 1;
     case MDRT_MENU_LEFT:
     case MDRT_MENU_RIGHT:
         if (s->g.teams == 1) to = d->team == OB_SIDES_MIDDLE ? 0 : OB_SIDES_MIDDLE;
@@ -303,7 +333,20 @@ int ob_sides_message(ob_sides *s, int from, const void *data, size_t size)
             rstr(&r, d[i].name);
             if (d[i].team < OB_SIDES_MIDDLE || d[i].team >= s->g.teams) r.bad = 1;
         }
-        if (r.bad) return 0;
+        {   int jn[OB_SIDES_MAX_TEAMS] = { 0 }, jc[OB_SIDES_MAX_TEAMS] = { 0 }, j;
+            char jname[OB_SIDES_MAX_TEAMS][OB_SIDES_MAX_JERSEYS][OB_SIDES_NAME + 1];
+            for (t = 0; t < s->g.teams && r.at < r.n; t++) {     /* (none from a host from before jerseys) */
+                jn[t] = r8(&r); jc[t] = r8(&r);
+                if (jn[t] > OB_SIDES_MAX_JERSEYS || (jn[t] && jc[t] >= jn[t])) { r.bad = 1; break; }
+                for (j = 0; j < jn[t]; j++) rstr(&r, jname[t][j]);
+            }
+            if (r.bad) return 0;
+            for (t = 0; t < s->g.teams; t++) {
+                s->jerseys[t] = jn[t];
+                s->jersey[t] = jc[t];
+                for (j = 0; j < jn[t]; j++) memcpy(s->jersey_name[t][j], jname[t][j], sizeof jname[t][j]);
+            }
+        }
         was_done = s->done;
         s->open = open;
         s->done = done;
@@ -547,7 +590,18 @@ void ob_sides_draw(const ob_sides *s, uint32_t *px, int w, int h, int pitch)
         int x = t == 0 ? 20 : 212;
         if (k->team && k->team_w > 0) k->team(k->ud, px, w, h, pitch, c.ox + x * c.s, c.oy + 56 * c.s, t, c.s);   /* the game's own banner */
         else cplate(&c, x, 56, 88, 16, 0x00005C, col2[t], s->team[t]);
-        if (on_team(s, t) >= s->g.per_team) ctext_c(&c, x, 88, 75, "TEAM FULL", 0xFFFF00, 1);
+        if (s->jerseys[t] > 1) {                        /* its jersey between two small arrows (a game's font may have no < >): UP / DOWN change it */
+            const char *jn = s->jersey_name[t][s->jersey[t]];
+            int tw = cwidth(&c, jn, 1), x0 = x + 44 - tw / 2, j;
+            ctext(&c, x0, 75, jn, 0xFFFFFF, 1);
+            for (j = 0; j < 4; j++) {
+                cfill(&c, x0 - 9 + 3 - j, 76 + j, 1 + j, 1, 0xFFFF00);   /* (pointing left) */
+                cfill(&c, x0 - 9 + 3 - j, 82 - j, 1 + j, 1, 0xFFFF00);
+                cfill(&c, x0 + tw + 4, 76 + j, 1 + j, 1, 0xFFFF00);      /* (pointing right) */
+                cfill(&c, x0 + tw + 4, 82 - j, 1 + j, 1, 0xFFFF00);
+            }
+        }
+        if (on_team(s, t) >= s->g.per_team) ctext_c(&c, x, 88, s->jerseys[t] > 1 ? 85 : 75, "TEAM FULL", 0xFFFF00, 1);
     }
     /* each column's devices: the controller, and the player's star beside it (on the middle of the screen's side) */
     for (i = 0; i < s->n; i++) {
@@ -573,7 +627,10 @@ void ob_sides_draw(const ob_sides *s, uint32_t *px, int w, int h, int pitch)
     if (!s->n) ctext_c(&c, 0, LW, 130, "No controller found", 0xFFFFFF, 1);
     {   int kb = ob_sides_find(s, s->me, 0);
         int key = kb >= 0 && s->d[kb].team != OB_SIDES_MIDDLE;      /* the keyboard has a seat: say its key */
-        if (!seated(s)) foot = "Left / Right: pick a side";
+        int jer = (s->jerseys[0] > 1 || (s->g.teams > 1 && s->jerseys[1] > 1)) && seated(s);   /* (a seated team has jerseys to choose) */
+        if (jer && !ob_sides_all_ready(s)) foot = key ? "Left / Right: side   Up / Down: jersey   Enter: ready" : "Left / Right: side   Up / Down: jersey   OK: ready";
+        else if (jer && s->host) foot = key ? "Up / Down: jersey   Press Enter to begin" : "Up / Down: jersey   Press Menu button to begin";
+        else if (!seated(s)) foot = "Left / Right: pick a side";
         else if (!ob_sides_all_ready(s)) foot = key ? "Left / Right: pick a side   Enter: ready" : "Left / Right: pick a side   OK: ready";
         else if (s->host) foot = key ? "Press Enter to begin" : "Press Menu button to begin";
         else foot = "Waiting for the host to begin";

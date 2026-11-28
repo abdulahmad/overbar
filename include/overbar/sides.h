@@ -40,6 +40,7 @@ extern "C" {
 #define OB_SIDES_MAX_SEATS 8        /* (ob_net's pads 0 .. 7 at one a seat) */
 #define OB_SIDES_NAME 23
 #define OB_SIDES_MIDDLE (-1)
+#define OB_SIDES_MAX_JERSEYS 4      /* a team's jerseys to choose from (ob_sides_set_jerseys) */
 
 typedef struct ob_sides_seat {
     int team;                       /* 0 .. teams - 1 */
@@ -101,6 +102,9 @@ typedef struct ob_sides {
     /* (this machine's screen only) a device the mouse carries: drawn greyed where it is and solid at drag_x, drag_y (the canvas's
      * pixels, as ob_sides_draw is given it); ob_sides_drag sets it */
     int dragging, drag_local, drag_x, drag_y;
+    /* each team's jerseys (ob_sides_set_jerseys): their names, how many (fewer than 2: no choice, nothing drawn), the one chosen */
+    char jersey_name[OB_SIDES_MAX_TEAMS][OB_SIDES_MAX_JERSEYS][OB_SIDES_NAME + 1];
+    int jerseys[OB_SIDES_MAX_TEAMS], jersey[OB_SIDES_MAX_TEAMS];
 } ob_sides;
 
 /* a screen for a game (g copied). me: this machine (ob_net_me; 0 when not online); send NULL when not online. */
@@ -108,6 +112,10 @@ void ob_sides_init(ob_sides *s, const ob_sides_game *g, int me, void (*send)(voi
 void ob_sides_open(ob_sides *s);    /* shows it again with every device in the middle, not ready */
 void ob_sides_close(ob_sides *s);
 void ob_sides_set_team(ob_sides *s, int team, const char *name);   /* (the deciding machine) a column's heading */
+/* (the deciding machine) the jerseys a team can wear, names[0] first and chosen (n < 2: none to choose). A device seated on
+ * the team changes it with UP and DOWN, ready or not; ob_sides_jersey says which is chosen (0 .. n - 1) */
+void ob_sides_set_jerseys(ob_sides *s, int team, const char *const *names, int n);
+int ob_sides_jersey(const ob_sides *s, int team);
 
 /* a device of this machine (a guest's goes to the host) / gone. The index, or -1 */
 int ob_sides_add(ob_sides *s, int local, const char *name);

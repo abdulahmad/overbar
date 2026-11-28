@@ -459,10 +459,51 @@ static void saves(void)
     remove(dir);
 }
 
+/* each team's jerseys: UP / DOWN from a device on the team, online the host's choice on every machine */
+static void jerseys(void)
+{
+    static const char *const two[2] = { "Home", "Third" }, *const three[3] = { "Away", "Third", "Home" };
+    ob_sides_game g = game2();
+    int k;
+    for (k = 0; k < 3; k++) { g.apply = gapply; g.ud = (void *)(size_t)k; ob_sides_init(&S[k], &g, k, q_send, (void *)(size_t)k); }
+    qn = 0;
+    ob_sides_add(&S[0], 0, "Ann's keys");
+    ob_sides_add(&S[1], 0, "Ben's pad");
+    ob_sides_open(&S[0]);
+    ob_sides_set_jerseys(&S[0], 0, three, 3);
+    ob_sides_set_jerseys(&S[0], 1, two, 2);
+    deliver(); deliver();
+    CHECK(S[1].jerseys[0] == 3 && S[1].jerseys[1] == 2 && !strcmp(S[1].jersey_name[0][2], "Home"), "a guest sees the jerseys");
+    ob_sides_input(&S[0], 0, MDRT_MENU_DOWN);
+    CHECK(ob_sides_jersey(&S[0], 0) == 0, "in the middle: no team's jersey");
+    ob_sides_input(&S[0], 0, MDRT_MENU_LEFT);
+    ob_sides_input(&S[1], 0, MDRT_MENU_RIGHT);
+    deliver(); deliver();
+    ob_sides_input(&S[0], 0, MDRT_MENU_UP);                /* (away: the last, Home) */
+    ob_sides_input(&S[1], 0, MDRT_MENU_DOWN);              /* (home: Third, from a guest) */
+    deliver(); deliver();
+    CHECK(ob_sides_jersey(&S[0], 0) == 2 && ob_sides_jersey(&S[0], 1) == 1, "UP and DOWN change the team's jersey");
+    CHECK(ob_sides_jersey(&S[2], 0) == 2 && ob_sides_jersey(&S[2], 1) == 1, "every machine has the host's choice");
+    ob_sides_input(&S[1], 0, MDRT_MENU_DOWN);
+    deliver(); deliver();
+    CHECK(ob_sides_jersey(&S[1], 1) == 0, "round again");
+    {   /* a state from a host from before jerseys (nothing after the devices): no choice */
+        uint8_t old[] = { 4, 1, 0, 4, 'A', 'w', 'a', 'y', 4, 'H', 'o', 'm', 'e', 0 };
+        CHECK(ob_sides_message(&S[2], 0, old, sizeof old) && S[2].jerseys[0] == 0 && ob_sides_jersey(&S[2], 0) == 0, "an older host's state: no jerseys");
+    }
+    {
+        uint32_t px[320 * 224];
+        memset(px, 0, sizeof px);
+        ob_sides_draw(&S[0], px, 320, 224, 320);
+        CHECK(px[80 * 320 + 60] != 0, "the screen draws with jerseys");
+    }
+}
+
 int main(void)
 {
     local();
     online();
+    jerseys();
     chat();
     lane();
     saves();
