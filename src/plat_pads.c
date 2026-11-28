@@ -159,6 +159,7 @@ void ob_pads_sides_open(void)
 }
 
 int ob_pads_sides_active(void) { return sides_ready && (S.open || ob_plat_sides_fading()); }
+struct ob_sides *ob_pads_sides(void) { return &S; }
 
 SDL_GameController *ob_pads_controller(int p)
 {

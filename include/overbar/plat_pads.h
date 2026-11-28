@@ -65,6 +65,8 @@ void ob_pads_sides_open_ex(int players, const char *const team_name[2], const ob
  * (left, right, middle) as btn; 0 when the overlay is up or the window has no pointer */
 uint32_t ob_pads_mouse_bits(const uint32_t dir[4], const uint32_t btn[3]);
 int ob_pads_sides_active(void);
+/* the screen itself (after ob_pads_sides_open: ob_sides_set_jerseys; after it closes: ob_sides_jersey) */
+struct ob_sides *ob_pads_sides(void);
 
 /* The mouse as a pad. In play (the default) the pointer steers and the green cursor is drawn; outside play (menus, setup, pause) the mouse steps a
  * selection instead. The port says which, every frame, with ob_pads_mouse_mode. ob_pads_mouse_motion / _wheel are fed by the platform layer. */
