@@ -306,6 +306,10 @@ typedef struct ob_game_preset {
 
 /* one short line a row for the Game page, shown under the title while the row is highlighted (NULL: none; static storage, one per option) */
 void ob_game_set_help(const char *const *help);
+/* the Game page's rows in this order (option indexes; static storage; the options it leaves out follow in their own order; NULL:
+ * the options' own order), and a heading over each group (names[group]; NULL or a NULL name: a divider alone) */
+void ob_game_set_order(const int *order, int n);
+void ob_game_set_group_names(const char *const *names, int n);
 const char *ob_game_help(int index);
 
 typedef struct ob_game_ops {
