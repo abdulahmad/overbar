@@ -149,6 +149,29 @@ const char *ob_game_title(const ob_host *h)
     return h && h->game_ops.title ? h->game_ops.title : "Game";
 }
 
+/* the Game page's order and its groups' headings (ob_game_set_order, ob_game_set_group_names): NULL, the options' own order */
+static const int *game_order;
+static int game_norder;
+static const char *const *game_group_names;
+static int game_ngroups;
+void ob_game_set_order(const int *order, int n) { game_order = order; game_norder = order ? n : 0; }
+void ob_game_set_group_names(const char *const *names, int n) { game_group_names = names; game_ngroups = names ? n : 0; }
+
+/* the option shown r-th: the order's, then the options it leaves out in their own order; -1 none */
+static int row_at(const ob_host *h, int r)
+{
+    int k = nopts(h), j, i;
+    if (!game_order) return r < k ? r : -1;
+    if (r < game_norder) return game_order[r] >= 0 && game_order[r] < k ? game_order[r] : -1;
+    r -= game_norder;
+    for (i = 0; i < k; i++) {
+        for (j = 0; j < game_norder && game_order[j] != i; j++) {}
+        if (j < game_norder) continue;
+        if (r-- == 0) return i;
+    }
+    return -1;
+}
+
 int ob_game_items(const ob_host *h, ob_item *out, int cap)
 {
     int i, n = 0, k = nopts(h), np = npresets(h);
@@ -167,14 +190,26 @@ int ob_game_items(const ob_host *h, ob_item *out, int cap)
         memset(&out[n], 0, sizeof out[n]);
         out[n++].kind = OB_ITEM_SEP;
     }
-    for (i = 0; i < k && n < cap; i++) {
-        const ob_game_opt *o = &h->game_ops.opts[i];
+    int r, prev_group = 0x7FFFFFFF;
+    for (r = 0; r < k && n < cap; r++) {
+        const ob_game_opt *o;
         ob_item *it;
-        if (i > 0 && o->group != h->game_ops.opts[i - 1].group && n < cap) {
+        i = row_at(h, r);
+        if (i < 0) continue;
+        o = &h->game_ops.opts[i];
+        if (r > 0 && o->group != prev_group && n < cap) {
             memset(&out[n], 0, sizeof out[n]);
             out[n++].kind = OB_ITEM_SEP;
             if (n >= cap) break;
         }
+        if (o->group != prev_group && game_group_names && o->group >= 0 && o->group < game_ngroups && game_group_names[o->group] && n < cap) {
+            it = &out[n++];                                 /* (the group's heading: a line of text, not a row to pick) */
+            memset(it, 0, sizeof *it);
+            it->kind = MDRT_ITEM_TEXT;
+            it->label = game_group_names[o->group];
+            if (n >= cap) break;
+        }
+        prev_group = o->group;
         it = &out[n++];
         memset(it, 0, sizeof *it);
         it->id = OB_ID_GAME_OPT + i;
