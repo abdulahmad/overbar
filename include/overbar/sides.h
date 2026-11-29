@@ -139,6 +139,7 @@ int ob_sides_message(ob_sides *s, int from, const void *data, size_t size);
 void ob_sides_drag(ob_sides *s, int on, int local, int x, int y);
 int ob_sides_column_at(const ob_sides *s, int w, int h, int x);
 int ob_sides_device_at(const ob_sides *s, int w, int h, int x, int y);   /* the device drawn at a point of the w x h picture, or -1 */
+int ob_sides_jersey_arrow_at(const ob_sides *s, int w, int h, int x, int y);   /* a team's jersey arrow there: team * 2 + 1 the next (right), team * 2 the one before (left), -1 none */
 int ob_sides_find(const ob_sides *s, int owner, int local);         /* the device's index, or -1 */
 int ob_sides_all_ready(const ob_sides *s);                          /* every device on a team is ready */
 /* the seat table, by team then by the devices' order (seat[n], n <= g.seats). Its size */
