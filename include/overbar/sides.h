@@ -62,6 +62,9 @@ typedef struct ob_sides_skin {
     /* a team's plate (the game's banner) centred at canvas x, y (its top): team 0 / 1; the plate's size in game pixels in team_w, team_h. 0: Overbar's plate */
     void (*team)(void *ud, uint32_t *px, int w, int h, int pitch, int x, int y, int team, int scale);
     int team_w, team_h;
+    /* a skater in team 0 / 1's chosen jersey (jersey: its index in the names ob_sides_set_jerseys gave, 0 without), fitted in the
+     * canvas box x, y, bw x bh (the screen's outer side, under the team's plate); scale as above. NULL: none */
+    void (*jersey)(void *ud, uint32_t *px, int w, int h, int pitch, int x, int y, int bw, int bh, int team, int jersey, int scale);
     void *ud;
 } ob_sides_skin;
 

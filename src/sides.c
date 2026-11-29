@@ -603,6 +603,9 @@ void ob_sides_draw(const ob_sides *s, uint32_t *px, int w, int h, int pitch)
         }
         if (on_team(s, t) >= s->g.per_team) ctext_c(&c, x, 88, s->jerseys[t] > 1 ? 85 : 75, "TEAM FULL", 0xFFFF00, 1);
     }
+    if (k->jersey)                                       /* each team's skater in its jersey, on the screen's outer side */
+        for (t = 0; t < 2 && t < teams; t++)
+            k->jersey(k->ud, px, w, h, pitch, c.ox + (t == 0 ? 4 : 280) * c.s, c.oy + 88 * c.s, 36 * c.s, 44 * c.s, t, s->jerseys[t] > 1 ? s->jersey[t] : 0, c.s);
     /* each column's devices: the controller, and the player's star beside it (on the middle of the screen's side) */
     for (i = 0; i < s->n; i++) {
         const ob_sides_device *d = &s->d[i];
