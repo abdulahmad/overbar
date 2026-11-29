@@ -6,6 +6,7 @@
  * client's (its changed hook).
  */
 #include "overbar/overbar.h"
+#include <stdio.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,8 @@ void ob_game_set_ops(ob_host *h, const ob_game_ops *ops)
         h->game_ready = 0;
         return;
     }
+    if (ops->nopts > OB_GAME_OPTS_MAX)                    /* (the rows past the cap are not shown: say so, rather than lose them quietly) */
+        fprintf(stderr, "overbar: %d Game rows, only %d shown (OB_GAME_OPTS_MAX)\n", ops->nopts, OB_GAME_OPTS_MAX);
     h->game_ops = *ops;
     h->game_ready = 1;
     h->game_session = 0;
