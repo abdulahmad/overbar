@@ -40,7 +40,7 @@ extern "C" {
 #define OB_SIDES_MAX_SEATS 8        /* (ob_net's pads 0 .. 7 at one a seat) */
 #define OB_SIDES_NAME 23
 #define OB_SIDES_MIDDLE (-1)
-#define OB_SIDES_MAX_JERSEYS 4      /* a team's jerseys to choose from (ob_sides_set_jerseys) */
+#define OB_SIDES_MAX_JERSEYS 12     /* a team's jerseys to choose from (ob_sides_set_jerseys): home, away and up to ten alternates */
 
 typedef struct ob_sides_seat {
     int team;                       /* 0 .. teams - 1 */
