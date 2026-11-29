@@ -447,6 +447,8 @@ static int room_event(const SDL_Event *e)
         return ob_chat_key(R_chat, e->key.keysym.scancode, down);
     if (R_sides && R_sides->open) {
         int in = -1;
+        if ((e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && (ob_map_key(e->key.keysym.scancode) != OB_HOSTKEY_NONE ||
+            ((e->key.keysym.mod & KMOD_ALT) && e->key.keysym.scancode == SDL_SCANCODE_RETURN))) return 0;   /* (the overlay's keys and Alt+Enter: the layer's, as on any screen) */
         if (e->type == SDL_CONTROLLERBUTTONDOWN && !P.hk.no_pads) {
             int b = e->cbutton.button, slot = ob_plat_controller_slot(e->cbutton.which);
             in = b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? MDRT_MENU_LEFT : b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? MDRT_MENU_RIGHT
@@ -455,6 +457,15 @@ static int room_event(const SDL_Event *e)
                : b == SDL_CONTROLLER_BUTTON_B ? MDRT_MENU_BACK : -1;
             if (in < 0 || slot < 0) return 1;
             return ob_sides_input(R_sides, 1 + slot, in);
+        }
+        if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT && sd_tw > 0 && sd_th > 0 && sd_mw > 0 &&
+            e->button.x >= sd_ox && e->button.y >= sd_oy && e->button.x < sd_ox + sd_tw && e->button.y < sd_oy + sd_th) {   /* a team's jersey arrow: the jersey before or the next, */
+            int a = ob_sides_jersey_arrow_at(R_sides, sd_mw, sd_mh, sides_bx(e->button.x), sides_by(e->button.y)), i;   /* through a device of this machine on that team (as its Up / Down) */
+            if (a >= 0) {
+                for (i = 0; i < R_sides->n; i++)
+                    if (R_sides->d[i].owner == R_sides->me && R_sides->d[i].team == a / 2) return ob_sides_input(R_sides, R_sides->d[i].local, a & 1 ? MDRT_MENU_DOWN : MDRT_MENU_UP), 1;
+                return 1;
+            }
         }
         if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {   /* pick up any device of this machine, the mouse's own too */
             int dv = sides_device_under(e->button.x, e->button.y);
@@ -895,7 +906,7 @@ void ob_plat_pump(void)
             if (full && win_w > 0) { bar_for_window(); SDL_SetWindowSize(P.win, win_w, win_h); SDL_SetWindowPosition(P.win, win_x, win_y); }
             continue;
         }
-        captured = P.hk.captures && P.hk.captures();
+        captured = P.hk.captures && P.hk.captures() && !(R_sides && R_sides->open && P.host->overlay_open);   /* (the overlay over the select-sides screen: its own input) */
         if (P.hk.unused && !event_used(&e, captured)) pass = 1;
         else pass = 0;
         /* (closing the window quits even while another, hidden one is open: the box's GPU context has one, and SDL only sends
@@ -917,7 +928,7 @@ void ob_plat_pump(void)
             }
         } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             int sc = e.key.keysym.scancode;
-            if (captured) { if (P.hk.raw_key) P.hk.raw_key(sc); }
+            if (captured && !(R_sides && R_sides->open && ob_map_key(sc) != OB_HOSTKEY_NONE)) { if (P.hk.raw_key) P.hk.raw_key(sc); }   /* (the select-sides screen: the overlay's keys still open it) */
             else if (ob_overlay_toggle_key(P.host, sc) || ob_stats_toggle_key(P.host, sc) ||
                      (sc == SDL_SCANCODE_ESCAPE && (P.hk.esc_opens || P.host->overlay_open) && (P.host->overlay_open ? (ob_overlay_close(P.host), menu_sound(OB_SFX_BACK)) : ob_overlay_open(P.host), 1))) {
                 if (P.host->overlay_open) { osk_init_once(); ob_osk_close(&osk); }

@@ -690,3 +690,29 @@ int ob_sides_column_at(const ob_sides *s, int w, int h, int x)
     if (s->g.teams == 1) return lx >= LW / 2;
     return lx < LW / 3 ? 0 : lx >= LW * 2 / 3 ? 2 : 1;
 }
+
+/* the jersey arrows under a point of the w x h picture (the same layout as ob_sides_draw): team * 2 + 1 for its right arrow (the next
+ * jersey), team * 2 for its left (the one before), -1 none. The name between them counts as the right arrow */
+int ob_sides_jersey_arrow_at(const ob_sides *s, int w, int h, int x, int y)
+{
+    cv c;
+    int t, lx, ly;
+    if (!s->open || w < 64 || h < 48) return -1;
+    c.k = &s->g.skin;
+    c.s = w / LW < h / LH ? w / LW : h / LH;
+    if (c.s < 1) c.s = 1;
+    c.ox = (w - LW * c.s) / 2;
+    c.oy = (h - LH * c.s) / 2;
+    if (x < c.ox || y < c.oy) return -1;
+    lx = (x - c.ox) / c.s; ly = (y - c.oy) / c.s;
+    if (ly < 72 || ly >= 87) return -1;
+    for (t = 0; t < 2 && t < s->g.teams; t++) {
+        int tw, x0;
+        if (s->jerseys[t] < 2) continue;
+        tw = cwidth(&c, s->jersey_name[t][s->jersey[t]], 1);
+        x0 = (t == 0 ? 20 : 212) + 44 - tw / 2;
+        if (lx >= x0 - 13 && lx < x0 - 1) return t * 2;
+        if (lx >= x0 - 1 && lx < x0 + tw + 13) return t * 2 + 1;
+    }
+    return -1;
+}
