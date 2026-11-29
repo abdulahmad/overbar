@@ -450,6 +450,7 @@ static int room_event(const SDL_Event *e)
         if (e->type == SDL_CONTROLLERBUTTONDOWN && !P.hk.no_pads) {
             int b = e->cbutton.button, slot = ob_plat_controller_slot(e->cbutton.which);
             in = b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? MDRT_MENU_LEFT : b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? MDRT_MENU_RIGHT
+               : b == SDL_CONTROLLER_BUTTON_DPAD_UP ? MDRT_MENU_UP : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? MDRT_MENU_DOWN   /* (its team's jersey) */
                : b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START ? MDRT_MENU_OK
                : b == SDL_CONTROLLER_BUTTON_B ? MDRT_MENU_BACK : -1;
             if (in < 0 || slot < 0) return 1;
@@ -526,6 +527,7 @@ static int room_event(const SDL_Event *e)
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
             int k = e->key.keysym.scancode;
             in = k == SDL_SCANCODE_LEFT ? MDRT_MENU_LEFT : k == SDL_SCANCODE_RIGHT ? MDRT_MENU_RIGHT
+               : k == SDL_SCANCODE_UP ? MDRT_MENU_UP : k == SDL_SCANCODE_DOWN ? MDRT_MENU_DOWN   /* (its team's jersey) */
                : k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER ? MDRT_MENU_OK : k == SDL_SCANCODE_ESCAPE ? MDRT_MENU_BACK : -1;
             if (in >= 0) {
                 if (!down) return 1;
