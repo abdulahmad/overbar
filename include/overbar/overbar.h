@@ -287,7 +287,7 @@ typedef struct ob_online_ops {
 #define OB_GAME_OPTS_MAX 96      /* (OB_ID_GAME_OPT + index stays under OB_ID_ADDON; a client with more rows loses the last ones: ob_game_set_ops warns) */
 typedef struct ob_game_opt {
     const char *key;            /* ini name, letters digits and _ */
-    const char *label;
+    const char *label;          /* NULL: not shown on the page (a row kept for the ini, its value set by the game) */
     const char *const *choices;
     int nchoices;
     int def;                    /* the choice a new install starts with */
