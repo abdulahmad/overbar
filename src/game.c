@@ -197,6 +197,7 @@ int ob_game_items(const ob_host *h, ob_item *out, int cap)
         i = row_at(h, r);
         if (i < 0) continue;
         o = &h->game_ops.opts[i];
+        if (!o->label) continue;                            /* (a row kept for the ini only: not shown) */
         if (r > 0 && o->group != prev_group && n < cap) {
             memset(&out[n], 0, sizeof out[n]);
             out[n++].kind = OB_ITEM_SEP;
