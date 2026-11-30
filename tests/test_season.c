@@ -15,6 +15,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define rmdir_ _rmdir
+#else
+#include <unistd.h>
+#define rmdir_ rmdir
+#endif
 #include "overbar/files.h"
 #include "overbar/season.h"
 #include "overbar/vdrive.h"
@@ -270,13 +279,30 @@ static int same_league(const char *a, const char *b)
 
 /* ---- the tests ---- */
 
+/* dir and everything under it gone. Not system("rm -rf"): on Windows system() is cmd.exe's, which has no /dev/null (and maybe
+ * no rm), so nothing was removed: the test's folder, each machine's season ledger in it, was kept from one test to the next and
+ * from one run to the next, and the season's checks failed by whatever was left (who already owned which team) */
+static void rm_tree(const char *dir)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    struct stat st;
+    char path[600];
+    if (!d) { remove(dir); return; }
+    while ((e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (!stat(path, &st) && S_ISDIR(st.st_mode)) rm_tree(path);
+        else remove(path);
+    }
+    closedir(d);
+    rmdir_(dir);
+}
+
 static void wipe(void)
 {
-    char d[200];
-    const char *sub[] = { "league", "season/mirror", "season/new/t2", "season/new/t3", "season/new" };
-    int k, i;
-    for (k = 0; k < NM; k++) for (i = 0; i < 5; i++) { snprintf(d, sizeof d, ROOT "/m%d/%s", k, sub[i]); ob_fs_clear(d); }
-    if (system("rm -rf " ROOT " 2>/dev/null")) {}
+    rm_tree(ROOT);
+    CHECK(!ob_fs_is_dir(ROOT), "the test's folder is gone before each test");
 }
 
 static void test_vdrive(void)

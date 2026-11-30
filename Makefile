@@ -49,30 +49,30 @@ liboverbar.a: $(LIB_OBJS)
 	$(AR) rcs $@ $(LIB_OBJS)
 
 tests/test_overbar: tests/test_overbar.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_overbar.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_overbar.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_net: tests/test_net.c liboverbar.a
 	$(CC) $(CFLAGS) -o $@ tests/test_net.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_sides: tests/test_sides.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_sides.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_sides.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_season: tests/test_season.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_season.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_season.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_serial: tests/test_serial.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_serial.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_serial.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_cdimage: tests/test_cdimage.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_cdimage.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_cdimage.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_postfx: tests/test_postfx.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_postfx.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_postfx.c liboverbar.a -lm $(NETLIBS)
 tests/test_framegen: tests/test_framegen.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_framegen.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_framegen.c liboverbar.a -lm $(NETLIBS)
 
 tests/test_snap: tests/test_snap.c liboverbar.a
-	$(CC) $(CFLAGS) -o $@ tests/test_snap.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o $@ tests/test_snap.c liboverbar.a -lm $(NETLIBS)
 
 test: tests/test_overbar tests/test_net tests/test_snap tests/test_sides tests/test_season tests/test_serial tests/test_cdimage tests/test_postfx tests/test_framegen
 	./tests/test_overbar
@@ -123,5 +123,5 @@ shots: liboverbar.a tools/shots.c
 	    python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2])" \
 	        docs/samples/$$s.png build/shots/$$s.ppm || exit 1; \
 	done
-	$(CC) $(CFLAGS) -o tools/shots tools/shots.c liboverbar.a -lm
+	$(CC) $(CFLAGS) -o tools/shots tools/shots.c liboverbar.a -lm $(NETLIBS)
 	./tools/shots docs/images build/shots/genesis.ppm build/shots/snes.ppm build/shots/dos.ppm
