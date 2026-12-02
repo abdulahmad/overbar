@@ -319,6 +319,52 @@ static void osd_draw(int dw, int dh)
     glDisable(GL_BLEND);
 }
 
+/* the window-sized layer over the frame (the vector overlay): set for the next frame only */
+static GLuint layer_tex;
+static int layer_w, layer_h, layer_tw, layer_th;
+static const uint32_t *layer_px;
+
+void ob_gl_layer(const uint32_t *argb, int w, int h)
+{
+    layer_px = w > 0 && h > 0 ? argb : NULL;
+    layer_w = w;
+    layer_h = h;
+}
+
+static void layer_draw(int dw, int dh)
+{
+    if (!layer_px) return;
+    glViewport(0, 0, dw, dh);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_TEXTURE_2D);                   /* the dim over the whole window */
+    glColor4f(0, 0, 0, OB_OVERLAY_DIM / 255.0f);
+    glBegin(GL_QUADS);
+    glVertex2f(-1, -1); glVertex2f(1, -1); glVertex2f(1, 1); glVertex2f(-1, 1);
+    glEnd();
+    glEnable(GL_TEXTURE_2D);
+    if (!layer_tex) glGenTextures(1, &layer_tex);
+    glBindTexture(GL_TEXTURE_2D, layer_tex);
+    if (layer_tw != layer_w || layer_th != layer_h) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, layer_w, layer_h, 0, 0x80E1 /* GL_BGRA */, GL_UNSIGNED_BYTE, layer_px);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+        layer_tw = layer_w; layer_th = layer_h;
+    } else
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, layer_w, layer_h, 0x80E1, GL_UNSIGNED_BYTE, layer_px);
+    glColor4f(1, 1, 1, 1);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 1); glVertex2f(-1, -1);
+    glTexCoord2f(1, 1); glVertex2f(1, -1);
+    glTexCoord2f(1, 0); glVertex2f(1, 1);
+    glTexCoord2f(0, 0); glVertex2f(-1, 1);
+    glEnd();
+    glDisable(GL_BLEND);
+    layer_px = NULL;
+}
+
 /* draw the frame (w x h ARGB pixels) into the part of the window given in drawable pixels */
 void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
 {
@@ -371,6 +417,7 @@ void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int
     glTexCoord2f(0, 0); glVertex2f(-1, 1);
     glEnd();
     p_glUseProgram(0);
+    layer_draw(dw, dh);
     osd_draw(dw, dh);
     {                                           /* OVERBAR_SHOT=file.ppm and OVERBAR_SHOT_AT=seconds: save what the window shows (a test aid) */
         const char *path = getenv("OVERBAR_SHOT"), *at = getenv("OVERBAR_SHOT_AT");

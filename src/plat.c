@@ -741,19 +741,19 @@ static void test_parse(void)
     }
 }
 
-static void test_dump(void)
+void ob_plat_test_dump(SDL_Renderer *ren)
 {
     static uint32_t last;
     static int n;
     const char *dir = getenv("OVERBAR_TEST_DUMP");
     int w, h;
     uint32_t now = SDL_GetTicks();
-    if (!dir || !P.ren || now - last < 500) return;
+    if (!dir || !ren || now - last < 500) return;
     last = now;
-    SDL_GetRendererOutputSize(P.ren, &w, &h);
+    SDL_GetRendererOutputSize(ren, &w, &h);
     uint32_t *px = malloc((size_t)w * h * 4);
     if (!px) return;
-    if (SDL_RenderReadPixels(P.ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, w * 4) == 0) {
+    if (SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, w * 4) == 0) {
         char name[600];
         FILE *f;
         snprintf(name, sizeof name, "%s/win_%05d_%07ums.ppm", dir, n++, (unsigned)(now - tk_t0));
@@ -1041,23 +1041,64 @@ static void fps_draw(void)
     SDL_RenderCopy(P.ren, P.fps_tex, &src, &to);
 }
 
-/* the black laid over the picture behind the overlay: 153 of 255 leaves it 40% bright */
-#define OB_OVERLAY_DIM 153
+/* the vector overlay at w x h (window pixels), straight alpha, in a buffer kept from frame to frame; NULL when it cannot be made */
+static uint32_t *vec_layer(int w, int h)
+{
+    static uint32_t *vpx;
+    static size_t vcap;
+    if (!P.host || w < 64 || h < 64) return NULL;
+    if ((size_t)w * h > vcap) {
+        uint32_t *n = (uint32_t *)realloc(vpx, (size_t)w * h * 4);
+        if (!n) return NULL;
+        vpx = n;
+        vcap = (size_t)w * h;
+    }
+    ob_overlay_draw(P.host, vpx, w, h, w);
+    return vpx;
+}
+
+int ob_plat_overlay_layered(void)
+{
+    if (!P.host) return 0;
+    P.host->overlay_vec = P.hk.game_name && !ob_plat_osk_is_open();
+    P.host->overlay_name = P.hk.game_name;
+    P.host->overlay_platform = P.hk.game_platform;
+    return P.host->overlay_open && P.host->overlay_vec;
+}
+
+const uint32_t *ob_plat_overlay_layer(int w, int h)
+{
+    return ob_plat_overlay_layered() ? vec_layer(w, h) : NULL;
+}
+
+void ob_plat_overlay_render(SDL_Renderer *ren, int w, int h)
+{
+    static SDL_Texture *tex;
+    static SDL_Renderer *tex_ren;
+    static int tw, th;
+    const uint32_t *px;
+    if (!ren || !(px = ob_plat_overlay_layer(w, h))) return;
+    if (tex && (tex_ren != ren || tw != w || th != h)) { if (tex_ren == ren) SDL_DestroyTexture(tex); tex = NULL; }
+    if (!tex && (tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h))) {
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+        tex_ren = ren; tw = w; th = h;
+    }
+    if (!tex) return;
+    SDL_UpdateTexture(tex, NULL, px, w * 4);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, OB_OVERLAY_DIM);
+    SDL_RenderFillRect(ren, NULL);
+    SDL_RenderCopy(ren, tex, NULL, NULL);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
 
 /* the vector overlay: window-sized, drawn by ob_vmenu_draw, shown 1:1 (smoothly) */
 static void overlay_draw_vec(const SDL_Rect *dst)
 {
-    static uint32_t *vpx;
-    static int vcap;
+    uint32_t *vpx;
     int ww = 0, wh = 0;
-    if (!ob_plat_window_size(&ww, &wh) || ww < 64 || wh < 64) return;
-    if (ww * wh > vcap) {
-        uint32_t *n = (uint32_t *)realloc(vpx, (size_t)ww * wh * 4);
-        if (!n) return;
-        vpx = n;
-        vcap = ww * wh;
-    }
-    ob_overlay_draw(P.host, vpx, ww, wh, ww);
+    if (!ob_plat_window_size(&ww, &wh) || !(vpx = vec_layer(ww, wh))) return;
     if (P.over_tex && (P.over_mw != ww || P.over_mh != wh)) { SDL_DestroyTexture(P.over_tex); P.over_tex = NULL; }
     if (!P.over_tex && (P.over_tex = SDL_CreateTexture(P.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ww, wh))) {
         SDL_SetTextureBlendMode(P.over_tex, SDL_BLENDMODE_BLEND);
@@ -1255,7 +1296,7 @@ static int screen_present(void)
         SDL_Rect all = { 0, 0, ww, wh };
         if (P.host->overlay_open) overlay_draw(&all);
     }
-    test_dump();
+    ob_plat_test_dump(P.ren);
     SDL_RenderPresent(P.ren);
     return 1;
 }
@@ -1334,7 +1375,7 @@ void ob_plat_present(void)
     if (P.hk.captures && P.hk.captures()) { /* the port's setup screen is drawn over the picture by draw_over */ }
     else if (P.host->overlay_open) overlay_draw(&dst);
     if (ob_plat_osk_is_open() || (!P.host->overlay_open && (sides_showing() || (R_chat && ob_chat_shows(R_chat))))) osk_draw_screen(&dst);
-    test_dump();
+    ob_plat_test_dump(P.ren);
     SDL_RenderPresent(P.ren);
 }
 

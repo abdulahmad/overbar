@@ -27,5 +27,8 @@ void ob_gl_mister_mask(const float *rgb, int w, int h);
 void ob_gl_set_custom(float dark, float gamma, float mask, float sharp);
 void ob_gl_set_bright(float b, float maskscale);
 void ob_gl_osd_set(const char *l1, const char *l2, const char *l3);
+/* a window-sized layer (straight-alpha ARGB, w x h, stretched over the whole window) drawn over the next frame only, the window dimmed by
+ * OB_OVERLAY_DIM under it: the vector overlay (ob_plat_overlay_layer). NULL: none. The pixels must stay until that frame is drawn. */
+void ob_gl_layer(const uint32_t *argb, int w, int h);
 
 #endif
