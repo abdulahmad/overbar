@@ -77,7 +77,18 @@ void ob_plat_room(struct ob_sides *sides, struct ob_chat *chat);
 /* the keyboard and each controller plugged in, as devices of the screen (names: "Keyboard", the controller's) */
 void ob_plat_sides_devices(struct ob_sides *sides);
 void ob_plat_room_draw(uint32_t *px, int w, int h, int pitch);
-void ob_plat_present(void);                   /* draws the picture, the port's layer, the stats and the overlay, and flips */
+/* The vector overlay for ports that draw themselves (window_only): hooks.game_name turns it on for them too. Once a frame, before drawing,
+ * ob_plat_overlay_layered says how the overlay is shown: 1, as a layer at the window's size over the finished picture (draw none of it into
+ * the picture; send ob_overlay_pointer window pixels and the window's size); 0, in the picture as before (it is closed, there is no
+ * game_name, or the on-screen keyboard is up). ob_plat_overlay_layer draws that layer at w x h (the window's client size) in straight alpha
+ * and returns it, or NULL when it is not shown; the GL path hands it to ob_gl_layer. ob_plat_overlay_render is the SDL renderer path: the
+ * window dimmed (OB_OVERLAY_DIM) and the layer over it, filling the renderer's target. */
+int ob_plat_overlay_layered(void);
+const uint32_t *ob_plat_overlay_layer(int w, int h);
+void ob_plat_overlay_render(SDL_Renderer *ren, int w, int h);
+/* OVERBAR_TEST_DUMP=dir for ports that present with their own SDL renderer: the target as a PPM about every 500 ms (call before the flip) */
+void ob_plat_test_dump(SDL_Renderer *ren);
+void ob_plat_present(void);                  /* draws the picture, the port's layer, the stats and the overlay, and flips */
 void ob_plat_frame_done(int is_new);          /* count a frame shown (is_new: the game produced a new picture) */
 
 SDL_Window *ob_plat_window(void);

@@ -609,6 +609,8 @@ int ob_overlay_pointer(ob_host *h, int x, int y, int w, int hgt, int what);
 /* the mouse at (x, y) of the overlay buffer (w x hgt) rests at the list's bottom or top edge: scroll the list one item per 80 ms (now: a millisecond clock). 1 when it moved */
 int ob_overlay_autoscroll(ob_host *h, int x, int y, int w, int hgt, unsigned now);
 void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch);
+/* the black laid over the picture behind the overlay: 153 of 255 leaves it 40% bright */
+#define OB_OVERLAY_DIM 153
 int ob_overlay_toggle_key(ob_host *h, int sdl_scancode);  /* `; 1 if handled */
 /* A field (Name, Address, Port) takes typed text while it is being edited: the client turns on
  * SDL_StartTextInput while ob_overlay_editing says so and passes SDL_TEXTINPUT's text here, and

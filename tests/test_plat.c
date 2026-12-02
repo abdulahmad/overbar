@@ -160,7 +160,8 @@ int main(void)
     ob_profile profile;
     ob_host host;
     ob_plat_hooks hk = { .title = "test", .win_w = 320, .win_h = 240, .cls = OB_CLASS_LORES, .src_w = W, .src_h = H,
-                         .picture = picture, .changed = changed, .quit = quit_hook, .esc_opens = 1 };
+                         .picture = picture, .changed = changed, .quit = quit_hook, .esc_opens = 1,
+                         .game_name = "Test", .game_platform = "For a test" };
     SDL_Event e;
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -187,8 +188,21 @@ int main(void)
     CHECK(!host.overlay_open);                              /* Esc closes it again: Esc and ` both toggle on a console */
     tap(SDL_SCANCODE_F11);
     CHECK(!host.overlay_open);                              /* F11 no longer opens it */
+    CHECK(!ob_plat_overlay_layered() && !ob_plat_overlay_layer(400, 300));   /* closed: no layer */
     tap(SDL_SCANCODE_GRAVE);
     CHECK(host.overlay_open);
+    {   /* game_name: the vector overlay as a window-sized layer for ports that present themselves */
+        const uint32_t *L;
+        int seen = 0;
+        CHECK(ob_plat_overlay_layered() && host.overlay_vec);
+        CHECK((L = ob_plat_overlay_layer(400, 300)) != NULL);
+        for (int i = 0; i < 400 * 300; i++) seen += (L[i] >> 24) != 0;
+        CHECK(seen > 1000);                                 /* the shade and the type */
+        ob_plat_overlay_render(ob_plat_renderer(), 400, 300);
+        ob_plat_osk_open();
+        if (ob_plat_osk_is_open()) CHECK(!ob_plat_overlay_layered());   /* the keyboard: the pixel overlay in the picture */
+        ob_plat_osk_close();
+    }
     tap(SDL_SCANCODE_BACKSPACE);
     CHECK(!host.overlay_open);                              /* Backspace is Back: from the main page it closes the overlay */
     CHECK(host.device_n >= 1 && !strcmp(host.device_kind[0], "Keyboard"));   /* a key was seen, so the Input page lists it */
