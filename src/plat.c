@@ -7,6 +7,7 @@
 #include "overbar/plat.h"
 #include "overbar/sfx.h"
 #include "overbar/osk.h"
+#include "overbar/repeat.h"
 #include "overbar/sides.h"
 #include "overbar/chat.h"
 #include "overbar/plat_pads.h"
@@ -47,7 +48,8 @@ static struct {
     int fps_frames, fps_shown, fps_all, fps_new;
     uint32_t fps_since;
     int vsync0;                    /* the renderer was made with vsync (handhelds) */
-} P = { .text_on = -1, .cursor_hidden = -1 };
+    ob_repeat rep;                 /* an arrow, d-pad or stick direction held in the overlay steps again after a delay */
+} P = { .text_on = -1, .cursor_hidden = -1, .rep = { -1, 0, 0 } };
 static ob_sides *R_sides;                    /* the select-sides screen and chat (ob_plat_room) */
 static ob_chat *R_chat;
 enum { IN_NONE = 0, IN_KEY, IN_MOUSE, IN_PAD };
@@ -593,6 +595,12 @@ static void cursor_shape(void)
     is = want;
 }
 
+/* hold-to-repeat in the overlay: what holds the step (a key's scancode, a pad's d-pad button or its stick) */
+#define REP_PAD(slot, b) (1000 + (slot) * 100 + (b))
+#define REP_STICK(slot) (2000 + (slot))
+static int rep_is_move(int in) { return in == MDRT_MENU_UP || in == MDRT_MENU_DOWN || in == MDRT_MENU_LEFT || in == MDRT_MENU_RIGHT; }
+static void rep_press(int in, int src) { if (rep_is_move(in)) ob_repeat_press(&P.rep, in, src, SDL_GetTicks()); }
+
 static int overlay_key_to_input(SDL_Scancode k)
 {
     if (k == SDL_SCANCODE_UP) return MDRT_MENU_UP;
@@ -879,6 +887,28 @@ static int screen_event(const SDL_Event *e)
     return 1;
 }
 
+/* a direction still held in the open overlay steps again: after 400 ms, then about 9 a second (Overbar's own pace, not the
+   system's key repeat). It stops when the overlay closes, a text field or the on-screen keyboard takes the keys, or the game does. */
+static void rep_tick(void)
+{
+    int held = 0, in, s = P.rep.src;
+    if (P.rep.in < 0) return;
+    if (!P.host->overlay_open || ob_overlay_editing(P.host) || ob_plat_osk_is_open() ||
+        (P.hk.captures && P.hk.captures() && !(R_sides && R_sides->open))) { ob_repeat_stop(&P.rep); return; }
+    if (s >= 2000) held = s - 2000 < OB_PLAT_SLOTS && P.stick_dir[s - 2000] == (P.rep.in == MDRT_MENU_UP ? -1 : 1);
+    else if (s >= 1000) {
+        SDL_GameController *c = ob_plat_controller((s - 1000) / 100);
+        held = c && SDL_GameControllerGetButton(c, (SDL_GameControllerButton)((s - 1000) % 100));
+    } else {
+        int n = 0;
+        const Uint8 *ks = SDL_GetKeyboardState(&n);
+        held = ks && s >= 0 && s < n && ks[s];             /* (a key-up the game's hook took still ends it) */
+    }
+    if (!held) { ob_repeat_stop(&P.rep); return; }
+    in = ob_repeat_due(&P.rep, SDL_GetTicks());
+    if (in >= 0) overlay_handle(in);
+}
+
 void ob_plat_pump(void)
 {
     SDL_Event e;
@@ -889,6 +919,8 @@ void ob_plat_pump(void)
     if (getenv("OVERBAR_TEST_KEYS") || getenv("OVERBAR_TEST_SIDES")) test_keys();
     while (SDL_PollEvent(&e)) {
         note_input(&e);
+        if (e.type == SDL_KEYUP) ob_repeat_release(&P.rep, e.key.keysym.scancode);
+        else if (e.type == SDL_CONTROLLERBUTTONUP) ob_repeat_release(&P.rep, REP_PAD(ob_plat_controller_slot(e.cbutton.which), e.cbutton.button));
         if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_CONTROLLERBUTTONDOWN) ob_pads_other_input();   /* (not the mouse: it rests until it moves again) */
         if (e.type == SDL_KEYDOWN && e.key.repeat) ob_pads_other_input();
         if (e.type == SDL_MOUSEMOTION) ob_pads_mouse_motion(e.motion.xrel, e.motion.yrel);
@@ -940,7 +972,7 @@ void ob_plat_pump(void)
                 after_change();
             } else if (P.host->overlay_open) {
                 int in = overlay_key_to_input(sc);
-                if (in >= 0) overlay_handle(in);
+                if (in >= 0) { overlay_handle(in); rep_press(in, sc); }
             }
             sync_text_input();
         } else if (!P.hk.no_pads && e.type == SDL_CONTROLLERBUTTONDOWN && (captured || P.host->overlay_open)) {
@@ -948,10 +980,10 @@ void ob_plat_pump(void)
             if (slot >= 0 && captured) { if (P.hk.raw_button) P.hk.raw_button(slot, b); }
             else if (slot >= 0) {
                 if (b == SDL_CONTROLLER_BUTTON_BACK) { pad_back(); sync_text_input(); }
-                else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) overlay_handle(MDRT_MENU_UP);
-                else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) overlay_handle(MDRT_MENU_DOWN);
-                else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) overlay_handle(MDRT_MENU_LEFT);
-                else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) overlay_handle(MDRT_MENU_RIGHT);
+                else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) { overlay_handle(MDRT_MENU_UP); rep_press(MDRT_MENU_UP, REP_PAD(slot, b)); }
+                else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) { overlay_handle(MDRT_MENU_DOWN); rep_press(MDRT_MENU_DOWN, REP_PAD(slot, b)); }
+                else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) { overlay_handle(MDRT_MENU_LEFT); rep_press(MDRT_MENU_LEFT, REP_PAD(slot, b)); }
+                else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) { overlay_handle(MDRT_MENU_RIGHT); rep_press(MDRT_MENU_RIGHT, REP_PAD(slot, b)); }
                 else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) overlay_handle(MDRT_MENU_OK);
             }
         } else if (!P.hk.no_pads && e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
@@ -962,7 +994,10 @@ void ob_plat_pump(void)
             if (slot >= 0) {
                 int v = e.caxis.value;
                 int d = v < -16384 ? -1 : v > 16384 ? 1 : v > -8192 && v < 8192 ? 0 : P.stick_dir[slot];
-                if (d && d != P.stick_dir[slot] && P.host->overlay_open && !captured) overlay_handle(d < 0 ? MDRT_MENU_UP : MDRT_MENU_DOWN);
+                if (d && d != P.stick_dir[slot] && P.host->overlay_open && !captured) {
+                    overlay_handle(d < 0 ? MDRT_MENU_UP : MDRT_MENU_DOWN);
+                    rep_press(d < 0 ? MDRT_MENU_UP : MDRT_MENU_DOWN, REP_STICK(slot));
+                } else if (!d) ob_repeat_release(&P.rep, REP_STICK(slot));
                 P.stick_dir[slot] = d;
             }
         } else if (!P.hk.no_pads && e.type == SDL_CONTROLLERAXISMOTION &&
@@ -997,6 +1032,7 @@ void ob_plat_pump(void)
             bar_for_window();
         if (pass) P.hk.unused(&e);
     }
+    rep_tick();
     /* the mouse resting at the bottom (or top) edge of the list scrolls it, a step every 80 ms */
     if (P.host->overlay_open && P.mvalid && !ob_plat_osk_is_open()) {
         int was = P.host->overlay.sel;

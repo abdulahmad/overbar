@@ -12,6 +12,7 @@
 #include "overbar/sfx.h"
 #include "overbar/season.h"
 #include "overbar/screen.h"
+#include "overbar/repeat.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1206,6 +1207,32 @@ static void test_overlay_keeps_scroll(void)
     ob_host_free(&h);
 }
 
+static void test_repeat(void)
+{
+    ob_repeat r;
+    int n = 0;
+    uint32_t t;
+    ob_repeat_init(&r);
+    CHECK(ob_repeat_due(&r, 5000) < 0);                               /* nothing held */
+    ob_repeat_press(&r, MDRT_MENU_DOWN, 81, 1000);
+    CHECK(ob_repeat_due(&r, 1000) < 0 && ob_repeat_due(&r, 1399) < 0); /* the delay */
+    CHECK(ob_repeat_due(&r, 1400) == MDRT_MENU_DOWN);
+    CHECK(ob_repeat_due(&r, 1400) < 0 && ob_repeat_due(&r, 1509) < 0);
+    CHECK(ob_repeat_due(&r, 1510) == MDRT_MENU_DOWN);
+    for (t = 1510; t < 2510; t += 16) if (ob_repeat_due(&r, t) >= 0) n++; /* a second at 60 fps: about 9 steps, not 30 */
+    CHECK(n >= 8 && n <= 10);
+    CHECK(ob_repeat_due(&r, 9000) == MDRT_MENU_DOWN && ob_repeat_due(&r, 9001) < 0);   /* a stall: one step, not a burst */
+    ob_repeat_release(&r, 82);                                        /* another key's release: still held */
+    CHECK(r.in == MDRT_MENU_DOWN);
+    ob_repeat_press(&r, MDRT_MENU_UP, 82, 10000);                     /* a newer press takes over */
+    ob_repeat_release(&r, 81);
+    CHECK(ob_repeat_due(&r, 10400) == MDRT_MENU_UP);
+    ob_repeat_release(&r, 82);
+    CHECK(ob_repeat_due(&r, 20000) < 0);
+    ob_repeat_press(&r, MDRT_MENU_DOWN, 81, 0xFFFFFF00u);             /* the tick count wrapping */
+    CHECK(ob_repeat_due(&r, 0xFFFFFF00u + 399) < 0 && ob_repeat_due(&r, 0xFFFFFF00u + 400) == MDRT_MENU_DOWN);
+}
+
 int main(void)
 {
     test_movie_look();
@@ -1228,6 +1255,7 @@ int main(void)
     test_vmenu_and_sfx();
     test_autoscroll();
     test_overlay_keeps_scroll();
+    test_repeat();
     if (fails) {
         fprintf(stderr, "%d check(s) failed\n", fails);
         return 1;
