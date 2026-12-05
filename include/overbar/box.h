@@ -27,6 +27,12 @@ struct bx_scene;
  * when the scene's models are not beside the program. */
 int ob_box_init(ob_host *h, const struct bx_scene *scene);
 int ob_box_open(int mode);
+/* Box at start: 0 off, 1 first launch (the default: once, then View Manual & Materials), 2 every launch; names in
+ * ob_box_show_names. Without a call, Overbar's Game page has the row (kept in box.ini). A port that has it among its own
+ * Game rows (with presets) calls ob_box_set_show with the row's value, before or after ob_box_init: Overbar's row then goes. */
+extern const char *const ob_box_show_names[3];
+void ob_box_set_show(int value);
+int ob_box_show(void);
 
 /* ---- for a port's scene ---- */
 #define PI_F 3.14159265f

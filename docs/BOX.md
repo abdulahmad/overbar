@@ -34,5 +34,10 @@ or `art=` in `box.ini`). A missing scan draws plain. Keys are in the export's `a
 
 ## Test aids
 
+Box at start is an option: off, first launch (the default: once, then only from View Manual & Materials) or every launch.
+Overbar puts its row on the Game page beside View Manual & Materials (kept in `box.ini` as `show=never/first/always`).
+A port that has general presets lists the row among its own Game rows instead and passes the value to `ob_box_set_show`
+(before or after `ob_box_init`); Overbar's row then goes, and the port's row wins over `box.ini` at each start.
+
 `OB_BOX=1` shows the box as on a first launch, `2` as reopened from the menu, `0` never. `OB_BOX_DATA` and `OB_BOX_ART`
 point at other folders. With `OVERBAR_TEST_KEYS` (Return, arrows, Backspace) a port can be driven through it headless.

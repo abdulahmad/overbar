@@ -309,8 +309,36 @@ int ob_host_add_addon(ob_host *h, int id, const char *label, int (*open)(void *c
     h->addons[h->naddons].id = id;
     h->addons[h->naddons].label = label;
     h->addons[h->naddons].open = open;
+    h->addons[h->naddons].choices = NULL;
+    h->addons[h->naddons].nchoices = 0;
+    h->addons[h->naddons].get = NULL;
+    h->addons[h->naddons].set = NULL;
     h->naddons++;
     return 1;
+}
+
+int ob_host_add_addon_choice(ob_host *h, int id, const char *label, const char *const *choices, int nchoices,
+                             int (*get)(void *ctx), void (*set)(void *ctx, int value))
+{
+    ob_addon *a;
+    if (!choices || nchoices < 1 || !get || !set || !ob_host_add_addon(h, id, label, NULL)) return 0;
+    a = &h->addons[h->naddons - 1];
+    a->choices = choices;
+    a->nchoices = nchoices;
+    a->get = get;
+    a->set = set;
+    return 1;
+}
+
+int ob_addon_apply(ob_host *h, int id, int value)
+{
+    int i;
+    for (i = 0; h && i < h->naddons; i++)
+        if (h->addons[i].id == id && h->addons[i].set) {
+            if (value >= 0 && value < h->addons[i].nchoices) h->addons[i].set(h->addon_ctx, value);
+            return 1;
+        }
+    return 0;
 }
 
 static void strip(char *s)
@@ -506,6 +534,7 @@ int ob_host_apply(ob_host *h, ob_class cls, int id, int value)
     ob_look *look = ob_host_look(h, cls);
     if (ob_game_apply(h, id, value)) { h->live_preview = 1; return 1; }
     if (ob_season_apply(h, id, value)) { h->live_preview = 1; return 1; }
+    if (ob_addon_apply(h, id, value)) return 1;
     switch (id) {
     case OB_ID_REFRESH:
         h->refresh = (ob_refresh)value;
