@@ -14,6 +14,11 @@
 
 typedef struct { float s, x0, top, rowh, listw, bot; int rows; } geom;
 
+static const unsigned char *dim_rows;               /* the greyed rows (ob_vmenu_set_dim), by their place in the list */
+static int dim_n;
+void ob_vmenu_set_dim(const unsigned char *dim, int n) { dim_rows = dim; dim_n = dim ? n : 0; }
+#define GREY    0x5E5E66u
+static int dimmed(int i) { return i >= 0 && i < dim_n && dim_rows[i]; }
 static int selectable(const mdrt_menu *m, int i) { return i >= 0 && i < m->count && m->items[i].kind != MDRT_ITEM_TEXT; }
 
 static void geometry(int w, int h, geom *g)
@@ -254,16 +259,16 @@ void ob_vmenu_draw(mdrt_menu *m, uint32_t *px, int w, int h, int pitch, const ch
         else if (it->kind == MDRT_ITEM_FIELD) snprintf(rt, sizeof rt, i == m->editing ? "%s_" : "%s", it->detail);
         else snprintf(rt, sizeof rt, "%s", it->detail);
         if (rt[0]) {
-            float arrows = (sel && (it->kind == MDRT_ITEM_CHOICE || it->kind == MDRT_ITEM_NUMBER)) ? 30 * s : 0;
+            float arrows = (sel && !dimmed(i) && (it->kind == MDRT_ITEM_CHOICE || it->kind == MDRT_ITEM_NUMBER)) ? 30 * s : 0;   /* (a greyed row: no arrows, it does not change) */
             { char tmp[120]; snprintf(tmp, sizeof tmp, "%s", rt); fitv(rt, sizeof rt, tmp, OB_VF_REGULAR, 18 * s, g.listw * 0.5f - arrows); }
             rw = ob_vf_width(OB_VF_REGULAR, 18 * s, rt, 0);
             if (arrows > 0) {
                 float cy = ry + g.rowh * 0.5f, t = 4.5f * s;
                 ob_vf_tri(px, w, h, pitch, right - arrows - rw - 6 * s + t, cy - t, right - arrows - rw - 6 * s + t, cy + t, right - arrows - rw - 6 * s - t * 0.8f, cy, 0xFFFFFFFFu);
                 ob_vf_tri(px, w, h, pitch, right - 6 * s - t, cy - t, right - 6 * s - t, cy + t, right - 6 * s + t * 0.8f, cy, 0xFFFFFFFFu);
-                ob_vf_draw(px, w, h, pitch, right - arrows - rw + 8 * s - 2 * s, base - 1 * s, OB_VF_REGULAR, 18 * s, ACCENT, 255, rt, 0, 2);
+                ob_vf_draw(px, w, h, pitch, right - arrows - rw + 8 * s - 2 * s, base - 1 * s, OB_VF_REGULAR, 18 * s, dimmed(i) ? GREY : ACCENT, 255, rt, 0, 2);
             } else
-                ob_vf_draw(px, w, h, pitch, right - rw, base - 1 * s, OB_VF_REGULAR, 18 * s, it->kind == MDRT_ITEM_TEXT ? MUTE : DIM, 255, rt, 0, 2);
+                ob_vf_draw(px, w, h, pitch, right - rw, base - 1 * s, OB_VF_REGULAR, 18 * s, dimmed(i) ? GREY : it->kind == MDRT_ITEM_TEXT ? MUTE : DIM, 255, rt, 0, 2);
             rw += arrows + 20 * s;
         }
         {   const char *lab = it->label;
@@ -274,7 +279,7 @@ void ob_vmenu_draw(mdrt_menu *m, uint32_t *px, int w, int h, int pitch, const ch
                 lx = 22 * s;
             }
             fitv(buf, sizeof buf, lab, sel ? OB_VF_REGULAR : OB_VF_LIGHT, 22 * s, g.listw - rw - 8 * s - lx);
-            ob_vf_draw(px, w, h, pitch, x0 + 6 * s + lx, base, sel ? OB_VF_REGULAR : OB_VF_LIGHT, 22 * s, it->kind == MDRT_ITEM_TEXT ? MUTE : sel ? 0xFFFFFF : INK, 255, buf, 0, 2);
+            ob_vf_draw(px, w, h, pitch, x0 + 6 * s + lx, base, sel ? OB_VF_REGULAR : OB_VF_LIGHT, 22 * s, dimmed(i) ? (sel ? MUTE : GREY) : it->kind == MDRT_ITEM_TEXT ? MUTE : sel ? 0xFFFFFF : INK, 255, buf, 0, 2);
         }
     }
     if (m->top + g.rows < m->count)

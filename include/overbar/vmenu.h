@@ -9,6 +9,8 @@
 #include "mdrt/menu.h"
 
 /* draws into a straight-alpha ARGB buffer (cleared to 0 by the caller); name / platform may be NULL */
+/* the rows to draw greyed, by their place in the menu's list (NULL: none); the overlay sets it before each drawing */
+void ob_vmenu_set_dim(const unsigned char *dim, int n);
 void ob_vmenu_draw(mdrt_menu *m, uint32_t *px, int w, int h, int pitch, const char *name, const char *platform);
 /* the item under a pixel of the last drawing's size, or -1 */
 /* 1: the pixel is at the list's bottom edge (or below it), -1: at its top edge, 0: neither, or the list has nothing more that way */
