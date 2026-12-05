@@ -154,6 +154,40 @@ static int test_osk_auto(void)
     return 0;
 }
 
+/* a pass with the same picture and look shows the look drawn last time; a new picture, or a new look, is drawn again */
+static int read_win(uint32_t *px, int w, int h) { (void)h; return SDL_RenderReadPixels(ob_plat_renderer(), NULL, SDL_PIXELFORMAT_ARGB8888, px, w * 4); }
+static int test_look_cache(ob_host *host)
+{
+    static uint32_t a[320 * 240], b[320 * 240], c[320 * 240];
+    int w, h;
+    ob_look keep = host->lores;
+    host->lores.mode = OB_MODE_CRT;
+    host->lores.crt = OB_CRT_STRONG;
+    SDL_GetRendererOutputSize(ob_plat_renderer(), &w, &h);
+    CHECK(w * h <= 320 * 240);
+    for (int i = 0; i < W * H; i++) pic[i] = 0xFF000000u | (uint32_t)(i * 2654435761u >> 8);
+    ob_plat_present();
+    CHECK(!read_win(a, w, h));
+    ob_plat_present();                                      /* the same: the look kept from the last pass */
+    CHECK(!read_win(b, w, h));
+    CHECK(!memcmp(a, b, (size_t)w * h * 4));
+    pic[W * H / 2 + W / 2] ^= 0x00FFFFFFu;                  /* one pixel of the game's changed: drawn again */
+    ob_plat_present();
+    CHECK(!read_win(c, w, h));
+    CHECK(memcmp(a, c, (size_t)w * h * 4));
+    pic[W * H / 2 + W / 2] ^= 0x00FFFFFFu;
+    ob_plat_present();
+    CHECK(!read_win(c, w, h));
+    CHECK(!memcmp(a, c, (size_t)w * h * 4));
+    host->lores.ntsc = !host->lores.ntsc;                   /* the look changed, the picture not: drawn again */
+    ob_plat_present();
+    CHECK(!read_win(c, w, h));
+    CHECK(memcmp(a, c, (size_t)w * h * 4));
+    host->lores = keep;
+    ob_plat_present();
+    return 0;
+}
+
 int main(void)
 {
     if (test_osk()) return 1;
@@ -208,6 +242,7 @@ int main(void)
     CHECK(host.device_n >= 1 && !strcmp(host.device_kind[0], "Keyboard"));   /* a key was seen, so the Input page lists it */
     CHECK(changed_calls >= 1);
     ob_plat_present();
+    if (test_look_cache(&host)) return 1;
     if (test_room_keys()) return 1;
     if (test_osk_auto()) return 1;
     ob_plat_close();

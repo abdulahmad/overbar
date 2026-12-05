@@ -60,6 +60,7 @@ enum { IN_NONE = 0, IN_KEY, IN_MOUSE, IN_PAD };
 static int last_in;                           /* last real input: a key, the mouse, or a pad (host keys do not count) */
 
 SDL_Window *ob_plat_window(void) { return P.win; }
+static int look_cached;           /* the look texture holds the last picture drawn (present_frame) ; a lost device or target loses it */
 SDL_Renderer *ob_plat_renderer(void) { return P.ren; }
 SDL_GameController *ob_plat_controller(int slot) { return slot >= 0 && slot < OB_PLAT_SLOTS ? P.ctrl[slot] : NULL; }
 
@@ -923,6 +924,7 @@ void ob_plat_pump(void)
     if (getenv("OVERBAR_TEST_KEYS") || getenv("OVERBAR_TEST_SIDES")) test_keys();
     while (SDL_PollEvent(&e)) {
         note_input(&e);
+        if (e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET) look_cached = 0;
         if (e.type == SDL_KEYUP) ob_repeat_release(&P.rep, e.key.keysym.scancode);
         else if (e.type == SDL_CONTROLLERBUTTONUP) ob_repeat_release(&P.rep, REP_PAD(ob_plat_controller_slot(e.cbutton.which), e.cbutton.button));
         if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_CONTROLLERBUTTONDOWN) ob_pads_other_input();   /* (not the mouse: it rests until it moves again) */
@@ -1479,6 +1481,32 @@ static void present_frame(void)
     dst = (SDL_Rect){ out.blit_x, out.blit_y, out.blit_w, out.blit_h };
     SDL_SetRenderDrawColor(P.ren, 0, 0, 0, 255);
     SDL_RenderClear(P.ren);
+    {   /* the same picture, size and look as the last pass: its drawn look is still in the texture. With vsync off the main loop comes
+         * round hundreds of times a second, most of them before the game's next frame; drawing the look again each time kept every
+         * look thread busy for nothing (a laptop heats and slows) */
+        static uint32_t *seen;
+        static long seen_cap;
+        static int seen_w, seen_h, seen_dw, seen_dh, seen_cls, seen_ok;
+        static ob_look seen_look;
+        int same = seen_ok && look_cached && P.look_tex && sw == seen_w && sh == seen_h && dst.w == seen_dw && dst.h == seen_dh && (int)P.hk.cls == seen_cls
+                   && !memcmp(&seen_look, &P.host->lores, sizeof seen_look) && !memcmp(seen, picture, (size_t)sw * sh * 4);
+        if (same) {
+            SDL_RenderCopy(P.ren, P.look_tex, NULL, &dst);
+            goto over;
+        }
+        seen_ok = look_cached = 0;
+        if ((long)sw * sh > seen_cap) {
+            free(seen);
+            seen = (uint32_t *)malloc((size_t)sw * sh * 4);
+            seen_cap = seen ? (long)sw * sh : 0;
+        }
+        if (seen) {
+            memcpy(seen, picture, (size_t)sw * sh * 4);
+            seen_w = sw; seen_h = sh; seen_dw = dst.w; seen_dh = dst.h; seen_cls = (int)P.hk.cls;
+            seen_look = P.host->lores;
+            seen_ok = 1;
+        }
+    }
     if (P.host->lores.ntsc) {
         static uint32_t *ntsc_px;
         static long ntsc_cap;
@@ -1509,6 +1537,8 @@ static void present_frame(void)
     }
     SDL_UpdateTexture(show, NULL, pix, pitch);
     SDL_RenderCopy(P.ren, show, NULL, &dst);
+    look_cached = show == P.look_tex;
+over:
     if (P.host->stats) fps_draw();
     if (P.hk.draw_over) P.hk.draw_over(&dst);
     if (P.hk.captures && P.hk.captures()) { /* the port's setup screen is drawn over the picture by draw_over */ }
