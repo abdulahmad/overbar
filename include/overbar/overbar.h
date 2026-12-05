@@ -231,6 +231,11 @@ typedef struct ob_addon {
     int id;
     const char *label;
     int (*open)(void *ctx);     /* 1 if the client handled it */
+    /* a choice row in place of an action (ob_host_add_addon_choice): its choices, the value now and a change (NULL: an action) */
+    const char *const *choices;
+    int nchoices;
+    int (*get)(void *ctx);
+    void (*set)(void *ctx, int value);
 } ob_addon;
 
 typedef struct ob_look {
@@ -555,6 +560,10 @@ void ob_picture_apply(const ob_host *h);                  /* calls shell.picture
 void ob_capture_apply(const ob_host *h, int id);          /* calls shell.capture */
 
 int ob_host_add_addon(ob_host *h, int id, const char *label, int (*open)(void *ctx));
+/* a choice row among the add-ons on the Game page (choices: static storage); set is called when the player changes it */
+int ob_host_add_addon_choice(ob_host *h, int id, const char *label, const char *const *choices, int nchoices,
+                             int (*get)(void *ctx), void (*set)(void *ctx, int value));
+int ob_addon_apply(ob_host *h, int id, int value);   /* an add-on choice changed: 1 if it was one */
 
 /* ---- scaler ----------------------------------------------------------- */
 

@@ -540,7 +540,11 @@ int ob_page_items(const ob_host *h, int page, ob_item *out, int cap)
         n = ob_game_items(h, out, cap - 1);
         if (h->naddons) {
             if (n) begin_group(out, &n, cap);
-            for (a = 0; a < h->naddons; a++) add_action(out, &n, cap, h->addons[a].id, h->addons[a].label, NULL);
+            for (a = 0; a < h->naddons; a++) {
+                const ob_addon *ad = &h->addons[a];
+                if (ad->choices) add_choice(out, &n, cap, ad->id, ad->label, ad->choices, ad->nchoices, ad->get(h->addon_ctx));
+                else add_action(out, &n, cap, ad->id, ad->label, NULL);
+            }
         }
         add_action(out, &n, cap, OB_ID_BACK, "Back", NULL);
         return n;

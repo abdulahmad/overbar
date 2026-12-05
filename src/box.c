@@ -737,6 +737,29 @@ static void replay_toggle(int a)
     ini_write();
 }
 
+/* Box at start: off / first launch / every launch (the row's order) against show_pref's (1 never, 0 first, 2 always). A port that
+ * has the row on its own Game page (with its presets) sets it with ob_box_set_show, before or after ob_box_init; otherwise the row
+ * is Overbar's own, beside View Manual & Materials, kept in box.ini */
+const char *const ob_box_show_names[3] = { "off", "first launch", "every launch" };
+static int show_port = -1;               /* the port's row: -1 none (Overbar's row), else its value */
+static int pref_of(int v) { return v == 0 ? 1 : v == 2 ? 2 : 0; }
+static int show_get(void *ctx) { (void)ctx; return B.show_pref == 1 ? 0 : B.show_pref == 2 ? 2 : 1; }
+static void show_set(void *ctx, int v)
+{
+    (void)ctx;
+    int p = pref_of(v);
+    if (B.show_pref == p) return;
+    B.show_pref = p;
+    if (B.ini[0]) ini_write();
+}
+void ob_box_set_show(int v)
+{
+    if (v < 0 || v > 2) v = 1;
+    show_port = v;
+    show_set(NULL, v);
+}
+int ob_box_show(void) { return show_get(NULL); }
+
 void (*bx_bg_paint)(uint32_t *px, int w, int h);
 static void (*bg_painted)(uint32_t *px, int w, int h);
 static void make_bg(int w, int h)
@@ -1003,7 +1026,7 @@ static void draw(void *ud, uint32_t *px, int w, int h, int pitch)
     /* first launch: the way out */
     if (BX.first && !V.up) bx_button(BX_C.sx + BX_C.sw - 2 * BX_C.u, BX_C.sy + BX_C.sh - 4.6f * BX_C.u, "Skip to the game", skip, 0, 1);
     /* from View Manual & Materials (the way back is the scene's own top-left button): the reset that plays the opening again at the next start */
-    if (BX.from_menu && !BX.manual_only && !V.up) {
+    if (BX.from_menu && !BX.manual_only && !V.up && !(show_port >= 0 && B.show_pref == 1)) {   /* (the port's row off: it decides) */
         bx_button(BX_C.sx + BX_C.sw - 2 * BX_C.u, BX_C.sy + BX_C.sh - 4.6f * BX_C.u,
                   B.seen ? "Replay the opening at next start" : "Opening plays at next start (undo)", replay_toggle, 0, 1);
     }
@@ -1217,6 +1240,7 @@ int ob_box_init(ob_host *h, const bx_scene *scene)
     snprintf(B.ini, sizeof B.ini, "%s/box.ini", B.base);
     snprintf(B.art, sizeof B.art, "%s/box-art/%s", B.base, game);
     ini_read();
+    if (show_port >= 0) { int p = pref_of(show_port); if (B.show_pref != p) { B.show_pref = p; ini_write(); } }   /* (the port's row wins over box.ini) */
     if (getenv("OB_BOX_ART")) snprintf(B.art, sizeof B.art, "%s", getenv("OB_BOX_ART"));
     {
         char p[1300]; FILE *f;
@@ -1225,6 +1249,7 @@ int ob_box_init(ob_host *h, const bx_scene *scene)
         fclose(f);
     }
     /* one entry, on the Game page of the overlay and the menu bar: the box with everything in it (manual, disks, case...) */
+    if (show_port < 0) ob_host_add_addon_choice(h, OB_ID_ADDON + 41, "Box at start (experimental)", ob_box_show_names, 3, show_get, show_set);
     ob_host_add_addon(h, OB_ID_ADDON + 40, "View Manual & Materials", menu_box);
     const char *force = getenv("OB_BOX");
     int show = force ? atoi(force) == 1 : (B.show_pref == 2 || (B.show_pref == 0 && !B.seen));
