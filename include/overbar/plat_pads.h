@@ -21,6 +21,8 @@ typedef struct ob_pad_button {
     const char *key1, *key2;       /* SDL key names, the defaults for players 1 and 2 */
     const char *ctrl;              /* the default controller button (SDL's name; "" none) */
     const char *role;              /* what it does in the game, for the setup screen (NULL: nothing said) */
+    int extra;                     /* 1: an optional mapping beyond the console's pad (a port's own window or the settings file sets it;
+                                    * the setup screen does not ask for it). Extras come after every other button */
 } ob_pad_button;
 
 typedef struct ob_pads_cfg {
@@ -41,6 +43,9 @@ typedef struct ob_pads_cfg {
 } ob_pads_cfg;
 
 void ob_pads_init(const ob_pads_cfg *c);              /* reads pad<N>.<button>, player<N>.controller, controller.<button>, controller.dead_zone */
+/* the same, but the players' controllers stay where they are (the select-sides screen's seating): a port's own bindings window
+ * calls it after writing the settings. c may change the mouse's buttons too */
+void ob_pads_reload(const ob_pads_cfg *c);
 uint32_t ob_pads_read(int player);                    /* the buttons held now (0 while the setup screen is open) */
 int ob_pads_player(int slot);                         /* the first player (1 ..) using the controller in that slot; 0: none */
 int ob_pads_extra(void);                              /* 1 when player 3 or later has keys or a controller (the multitap / 4 Way) */

@@ -14,7 +14,7 @@
 #include <string.h>
 #include "mdrt/menu.h"
 
-#define MAXB 16
+#define MAXB 32
 enum { TRIGGER_L = 100, TRIGGER_R };
 
 static ob_pads_cfg C;
@@ -62,31 +62,47 @@ static SDL_Scancode bound(const char *name)
     return k;
 }
 
-void ob_pads_init(const ob_pads_cfg *c)
+/* the buttons the setup screen asks for: the port's own, without its optional extras (ob_pad_button.extra, kept at the end) */
+static int setup_n(void)
+{
+    int n = C.n;
+    while (n > 4 && C.b[n - 1].extra) n--;
+    return n;
+}
+
+void ob_pads_reload(const ob_pads_cfg *c)
 {
     C = *c;
     if (C.n > MAXB) C.n = MAXB;
     if (C.players > OB_PADS_MAX) C.players = OB_PADS_MAX;
     for (int p = 0; p < C.players; p++) {
-        char k[48], slot[4];
+        char k[48];
         for (int b = 0; b < C.n; b++) {
             snprintf(k, sizeof k, "pad%d.%s", p + 1, C.b[b].name);
             key[p][b] = bound(C.get(k, p == 0 ? C.b[b].key1 : p == 1 ? C.b[b].key2 : ""));
         }
-        snprintf(k, sizeof k, "player%d.controller", p + 1);
-        snprintf(slot, sizeof slot, "%d", p + 1);
-        player_ctrl[p] = clamp(atoi(C.get(k, slot)), 0, OB_PLAT_SLOTS);
     }
     for (int b = 0; b < C.n; b++) {
         cbutton[b] = SDL_CONTROLLER_BUTTON_INVALID;
         if (b < 4) continue;                              /* the directions: the d-pad and the stick */
         char k[48];
         snprintf(k, sizeof k, "controller.%s", C.b[b].name);
-        const char *v = C.get(k, C.b[b].ctrl);
+        const char *v = C.get(k, C.b[b].ctrl ? C.b[b].ctrl : "");
         cbutton[b] = v && *v ? cinput_from(v) : SDL_CONTROLLER_BUTTON_INVALID;
         if (v && *v && cbutton[b] == SDL_CONTROLLER_BUTTON_INVALID) fprintf(stderr, "settings: no controller button called \"%s\"\n", v);
     }
     dead_zone = clamp(atoi(C.get("controller.dead_zone", "50")), 5, 95);
+}
+
+void ob_pads_init(const ob_pads_cfg *c)
+{
+    ob_pads_reload(c);
+    for (int p = 0; p < C.players; p++) {
+        char k[48], slot[4];
+        snprintf(k, sizeof k, "player%d.controller", p + 1);
+        snprintf(slot, sizeof slot, "%d", p + 1);
+        player_ctrl[p] = clamp(atoi(C.get(k, slot)), 0, OB_PLAT_SLOTS);
+    }
 }
 
 /* ---- the select-sides screen ---- */
@@ -547,7 +563,7 @@ static void setup_close(int save)
 {
     if (save) {
         char k[48], v[8];
-        for (int i = 4; i < C.n; i++) {
+        for (int i = 4; i < setup_n(); i++) {
             snprintf(k, sizeof k, "controller.%s", C.b[i].name);
             C.set(k, cinput_name(setup_map[i]));
             cbutton[i] = setup_map[i];
@@ -570,8 +586,8 @@ void ob_pads_setup_button(int slot, int button)
     dpad = button >= SDL_CONTROLLER_BUTTON_DPAD_UP && button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
     if (setup_at >= 0) {
         if (dpad) return;
-        assign(setup_map + 4, C.n - 4, setup_at - 4, button);
-        if (++setup_at == C.n) setup_at = -1;
+        assign(setup_map + 4, setup_n() - 4, setup_at - 4, button);
+        if (++setup_at == setup_n()) setup_at = -1;
         setup_since = SDL_GetTicks();
         return;
     }
@@ -593,7 +609,7 @@ void ob_pads_tick(void)
     if (sides_ready && S.open && ob_plat_overlay_open()) ob_sides_close(&S);   /* the menu opening leaves the screen as it was */
     if (setup && setup_slot >= 0 && !ob_plat_controller(setup_slot)) { setup_close(0); return; }
     if (setup && setup_at >= 0 && setup_slot >= 0 && SDL_GetTicks() - setup_since >= 5000) {
-        if (++setup_at == C.n) setup_at = -1;
+        if (++setup_at == setup_n()) setup_at = -1;
         setup_since = SDL_GetTicks();
     }
 }
@@ -627,7 +643,7 @@ static void draw_screen(uint32_t *px, int w, int h)
 {
     char line[64], names[MAXB][16];
     const char *name_p[MAXB], *value_p[MAXB], *role_p[MAXB];
-    int n = C.n - 4, none = 1, sx_ = 0, sy_ = 0;
+    int n = setup_n() - 4, none = 1, sx_ = 0, sy_ = 0;
     SDL_GameController *c = setup_slot >= 0 ? ob_plat_controller(setup_slot) : NULL;
     for (int i = 0; i < OB_PLAT_SLOTS; i++) if (ob_plat_controller(i)) none = 0;
     for (int i = 0; i < n; i++) {
