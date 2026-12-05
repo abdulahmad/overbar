@@ -229,7 +229,7 @@ static void mister_root(char *out, size_t n)
 static void own_label(ob_item *it, const char *name, int mark)
 {
     if (!it) return;
-    snprintf(it->text, sizeof it->text, "%s%s", mark ? OB_MARK " " : "  ", name ? name : "");
+    snprintf(it->text, sizeof it->text, "%s%.92s", mark ? OB_MARK " " : "  ", name ? name : "");   /* (%.92s: the row holds 96) */
     it->label = it->text;
 }
 

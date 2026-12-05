@@ -311,6 +311,11 @@ typedef struct ob_game_preset {
 
 /* one short line a row for the Game page, shown under the title while the row is highlighted (NULL: none; static storage, one per option) */
 void ob_game_set_help(const char *const *help);
+/* rows the game greys out: dimmed(index) returns NULL for a live row, else why it has no effect now (shown as the row's help
+ * line in place of its own). A greyed row is still listed with its value, but the value does not change from the page
+ * (presets still set it). Asked again each time the page is built, so it follows the other rows. NULL: none greyed */
+void ob_game_set_dimmed(const char *(*dimmed)(int index));
+int ob_game_dimmed(int index);
 /* the Game page's rows in this order (option indexes; static storage; the options it leaves out follow in their own order; NULL:
  * the options' own order), and a heading over each group (names[group]; NULL or a NULL name: a divider alone) */
 void ob_game_set_order(const int *order, int n);
@@ -412,6 +417,7 @@ typedef struct ob_item {
     int value;
     char detail[192];
     char text[96];              /* owned label when it is not a literal */
+    int dim;                    /* greyed: shown, its value kept, not changed (ob_game_set_dimmed) */
 } ob_item;
 
 /* dest-rect: the pixel shape of a 4:3 screen of dar_h lines (240 for consoles), only src_h drawn. */

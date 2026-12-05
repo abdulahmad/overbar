@@ -138,6 +138,7 @@ int ob_game_apply(ob_host *h, int id, int value)
     if (h && id == OB_ID_GAME_PRESET && npresets(h)) return apply_preset(h, value);
     if (!h || id < OB_ID_GAME_OPT || i >= nopts(h)) return 0;
     if (h->game_session && h->game_ops.opts[i].net) return 1;   /* the host's, for this session */
+    if (ob_game_dimmed(i)) return 1;                    /* greyed: no effect now, kept as it is */
     h->game_value[i] = clamp_choice(&h->game_ops.opts[i], value);
     notify(h, i);
     if (h->ini_path[0]) ob_host_save_ini(h);
@@ -219,6 +220,7 @@ int ob_game_items(const ob_host *h, ob_item *out, int cap)
         it->choices = o->choices;
         it->nchoices = o->nchoices;
         it->value = h->game_value[i];
+        it->dim = ob_game_dimmed(i);
         if (h->game_session && o->net) snprintf(it->detail, sizeof it->detail, "the host's, online");
     }
     return n;
@@ -320,4 +322,11 @@ void ob_game_session_end(ob_host *h)
 
 static const char *const *game_help;
 void ob_game_set_help(const char *const *help) { game_help = help; }
-const char *ob_game_help(int index) { return game_help && index >= 0 ? game_help[index] : NULL; }
+static const char *(*game_dimmed)(int index);
+void ob_game_set_dimmed(const char *(*dimmed)(int index)) { game_dimmed = dimmed; }
+int ob_game_dimmed(int index) { return game_dimmed && index >= 0 && game_dimmed(index) != NULL; }
+const char *ob_game_help(int index)
+{
+    const char *why = game_dimmed && index >= 0 ? game_dimmed(index) : NULL;   /* (a greyed row: why, in place of its help) */
+    return why ? why : game_help && index >= 0 ? game_help[index] : NULL;
+}

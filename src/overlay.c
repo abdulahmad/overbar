@@ -43,6 +43,9 @@ static const char *page_title(const ob_host *h, int page)
     }
 }
 
+/* the rows greyed (ob_item.dim), by their place in the overlay's list: drawn dim by either menu */
+static unsigned char overlay_dim[OB_ITEMS_MAX];
+
 void ob_overlay_build(ob_host *h)
 {
     ob_item items[OB_ITEMS_MAX];
@@ -55,6 +58,7 @@ void ob_overlay_build(ob_host *h)
     built_host = h;
     built_page = h->overlay_page;
     mdrt_menu_page(m, page_title(h, h->overlay_page));
+    memset(overlay_dim, 0, sizeof overlay_dim);
     if (h->overlay_page == OB_PAGE_MISTER) memset(h->mister_row, 0, sizeof h->mister_row);
     if (h->overlay_page == OB_PAGE_SCALE_MOVIE)
         snprintf(m->subtitle, sizeof m->subtitle, "Used only while a movie plays. Changes show on the next movie frame.");
@@ -104,6 +108,7 @@ void ob_overlay_build(ob_host *h)
         }
         else
             add = mdrt_menu_add(m, it->id, it->kind, it->label);
+        if (add && add - m->items >= 0 && add - m->items < OB_ITEMS_MAX) overlay_dim[add - m->items] = (unsigned char)(it->dim != 0);
         if (add && it->kind == MDRT_ITEM_ACTION) add->value = it->value;
         if (it->id == OB_ID_MISTER_DIR || it->id == OB_ID_MISTER_FILE)
             snprintf(h->mister_row[i], sizeof h->mister_row[i], "%s", it->detail);
@@ -403,6 +408,7 @@ void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch)
     }
     if (h->overlay_vec) {                       /* vector type: straight alpha, the shade is in the buffer itself */
         for (y = 0; y < hgt; y++) memset(px + (size_t)y * pitch, 0, (size_t)w * 4);
+        ob_vmenu_set_dim(overlay_dim, OB_ITEMS_MAX);
         ob_vmenu_draw(&h->overlay, px, w, hgt, pitch, h->overlay_name, h->overlay_platform);
         return;
     }
@@ -415,6 +421,24 @@ void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch)
             if ((p & 0xFFFFFFu) == 0x010101u) px[y * pitch + x] = 0;
             else px[y * pitch + x] = 0xFF000000u | (p & 0xFFFFFFu);
         }
+    {   /* greyed rows: their cells at half brightness (the list: rows 3 .. rows - 4 of the cell grid, as pixel_edge) */
+        const mdrt_menu *m = &h->overlay;
+        int cols = w / MDRT_MENU_CELL_W, rows = hgt / MDRT_MENU_CELL_H, x0, y0, list, r;
+        if (cols >= 12 && rows >= 8) {
+            x0 = (w - cols * MDRT_MENU_CELL_W) / 2;
+            y0 = (hgt - rows * MDRT_MENU_CELL_H) / 2;
+            list = rows - 6;
+            for (r = 0; r < list; r++) {
+                int i = m->top + r, top = y0 + (3 + r) * MDRT_MENU_CELL_H;
+                if (i < 0 || i >= m->count || i >= OB_ITEMS_MAX || !overlay_dim[i]) continue;
+                for (y = top; y < top + MDRT_MENU_CELL_H && y < hgt; y++)
+                    for (x = x0; x < x0 + cols * MDRT_MENU_CELL_W && x < w; x++) {
+                        uint32_t p = px[y * pitch + x];
+                        if (p) px[y * pitch + x] = 0xFF000000u | ((p & 0xFEFEFEu) >> 1);
+                    }
+            }
+        }
+    }
 }
 
 int ob_overlay_editing(const ob_host *h)
