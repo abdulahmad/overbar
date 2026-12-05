@@ -203,7 +203,7 @@ enum {
     OB_ID_MOVIE_OWN,            /* Scaling (Movie): the game's scaling or the movie's own */
     OB_ID_SEASON_TEAM = 800,    /* + a team 0..31: claim that team */
     OB_ID_GAME_OPT = 900,       /* + an option's index: one row of the Game page */
-    OB_ID_ADDON = 1000
+    OB_ID_ADDON = 1100          /* (past the Game page's OB_GAME_OPTS_MAX rows) */
 };
 
 /* A horizontal divider between setting groups. Not a PulseMan item kind. */
@@ -225,7 +225,7 @@ typedef enum {
 } ob_hostkey;
 
 #define OB_ADDONS_MAX 16
-#define OB_ITEMS_MAX 128         /* one MiSTer folder (the largest is under 70), or the Game page: OB_GAME_OPTS_MAX rows, their dividers and the preset */
+#define OB_ITEMS_MAX 256         /* one MiSTer folder (the largest is under 70), or the Game page: OB_GAME_OPTS_MAX rows, their dividers and the preset */
 
 typedef struct ob_addon {
     int id;
@@ -289,7 +289,7 @@ typedef struct ob_online_ops {
  * option does is the client's; Overbar only draws the rows (overlay and menu bar), keeps the
  * choices in the ini (game_<key>=<choice>), and packs the ones marked net for an online session
  * so every machine plays with the host's. */
-#define OB_GAME_OPTS_MAX 96      /* (OB_ID_GAME_OPT + index stays under OB_ID_ADDON; a client with more rows loses the last ones: ob_game_set_ops warns) */
+#define OB_GAME_OPTS_MAX 192     /* (OB_ID_GAME_OPT + index stays under OB_ID_ADDON; a client with more rows loses the last ones: ob_game_set_ops warns) */
 typedef struct ob_game_opt {
     const char *key;            /* ini name, letters digits and _ */
     const char *label;          /* NULL: not shown on the page (a row kept for the ini, its value set by the game) */
