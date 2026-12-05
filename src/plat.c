@@ -50,6 +50,7 @@ static struct {
     uint32_t fps_last;             /* SDL_GetTicks of the last frame shown, and the longest gap between two in this second */
     int fps_gap, fps_worst;        /* (the gap: what a slowdown shows as, even when the second's average is near 60) */
     int cpu_pct, gpu_pct;          /* this program's CPU and GPU use over the last second, -1 unknown */
+    int pres_us, pres_worst;       /* the longest present (the window's picture: scaling, the CRT look, the overlay) this second, us */
     int vsync0;                    /* the renderer was made with vsync (handhelds) */
     ob_repeat rep;                 /* an arrow, d-pad or stick direction held in the overlay steps again after a delay */
 } P = { .text_on = -1, .cursor_hidden = -1, .rep = { -1, 0, 0 }, .cpu_pct = -1, .gpu_pct = -1 };
@@ -1128,9 +1129,22 @@ void ob_plat_frame_done(int is_new)
     P.fps_new = (int)((P.fps_frames * 1000u + ms / 2) / ms);
     P.fps_worst = P.fps_gap;
     P.fps_gap = 0;
+    P.pres_worst = P.pres_us;
+    P.pres_us = 0;
     P.fps_frames = P.fps_all = 0;
     P.fps_since = now;
-    if (P.host && P.host->stats) { P.cpu_pct = usage_cpu(); P.gpu_pct = usage_gpu(); }   /* (only while shown: the counters cost a little) */
+    const char *log = getenv("OVERBAR_STATS_LOG");      /* (a second's numbers a line: to measure a slowdown without the window shown) */
+    if ((P.host && P.host->stats) || log) { P.cpu_pct = usage_cpu(); P.gpu_pct = usage_gpu(); }   /* (only while asked for: the counters cost a little) */
+    if (log) {
+        FILE *f = fopen(log, "a");
+        int ww = 0, wh = 0;
+        ob_plat_window_size(&ww, &wh);
+        if (f) {
+            fprintf(f, "t=%u fps=%d new=%d maxgap_ms=%d present_max_us=%d cpu=%d gpu=%d window=%dx%d\n", (unsigned)now, P.fps_shown, P.fps_new,
+                    P.fps_worst, P.pres_worst, P.cpu_pct, P.gpu_pct, ww, wh);
+            fclose(f);
+        }
+    }
 }
 
 static void fps_draw(void)
@@ -1142,6 +1156,7 @@ static void fps_draw(void)
     if (h->refresh == OB_REFRESH_70) snprintf(l2, sizeof l2, "70HZ VSYNC %s", h->vsync ? "ON" : "OFF");
     else if (h->refresh == OB_REFRESH_60) snprintf(l2, sizeof l2, "60HZ VSYNC %s", h->vsync ? "ON" : "OFF");
     else snprintf(l2, sizeof l2, "VRR VSYNC %s", h->vsync ? "ON" : "OFF");
+    snprintf(l2 + strlen(l2), sizeof l2 - strlen(l2), "  DRAW %dMS", (P.pres_worst + 500) / 1000);   /* (the second's slowest present) */
     if (P.cpu_pct < 0) snprintf(l3, sizeof l3, "CPU --"); else snprintf(l3, sizeof l3, "CPU %d%%", P.cpu_pct);
     if (P.gpu_pct < 0) snprintf(l3 + strlen(l3), sizeof l3 - strlen(l3), " GPU --");
     else snprintf(l3 + strlen(l3), sizeof l3 - strlen(l3), " GPU %d%%", P.gpu_pct);
@@ -1417,7 +1432,15 @@ static int screen_present(void)
     return 1;
 }
 
+static void present_frame(void);
 void ob_plat_present(void)
+{
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    present_frame();
+    int us = (int)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
+    if (us > P.pres_us) P.pres_us = us;
+}
+static void present_frame(void)
 {
     int ww, wh, sw = P.hk.src_w, sh = P.hk.src_h;
     ob_view_in in;
