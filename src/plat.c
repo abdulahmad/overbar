@@ -47,9 +47,12 @@ static struct {
     int mx, my, mvalid;               /* the mouse over the overlay, in its buffer's pixels (for the edge auto-scroll) */
     int fps_frames, fps_shown, fps_all, fps_new;
     uint32_t fps_since;
+    uint32_t fps_last;             /* SDL_GetTicks of the last frame shown, and the longest gap between two in this second */
+    int fps_gap, fps_worst;        /* (the gap: what a slowdown shows as, even when the second's average is near 60) */
+    int cpu_pct, gpu_pct;          /* this program's CPU and GPU use over the last second, -1 unknown */
     int vsync0;                    /* the renderer was made with vsync (handhelds) */
     ob_repeat rep;                 /* an arrow, d-pad or stick direction held in the overlay steps again after a delay */
-} P = { .text_on = -1, .cursor_hidden = -1, .rep = { -1, 0, 0 } };
+} P = { .text_on = -1, .cursor_hidden = -1, .rep = { -1, 0, 0 }, .cpu_pct = -1, .gpu_pct = -1 };
 static ob_sides *R_sides;                    /* the select-sides screen and chat (ob_plat_room) */
 static ob_chat *R_chat;
 enum { IN_NONE = 0, IN_KEY, IN_MOUSE, IN_PAD };
@@ -1042,17 +1045,92 @@ void ob_plat_pump(void)
 
 /* ---- the picture ---- */
 
+/* the stats' CPU and GPU lines (as the 95 PC SDL port's plat_win.c measures them): this program's share of all the CPUs since the
+ * last call, and its 3D engine use of the GPU (the "GPU Engine" performance counters, as Task Manager shows them; pdh.dll is
+ * loaded when first asked for, so no port links it). -1 where not known: GPU off Windows, CPU where the clock cannot be read */
+#ifdef _WIN32
+static int usage_cpu(void)
+{
+    static ULONGLONG last_cpu, last_wall;
+    FILETIME c, e, k, u, now;
+    SYSTEM_INFO si;
+    int pct = -1;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) return -1;
+    GetSystemTimeAsFileTime(&now);
+    GetSystemInfo(&si);
+    ULONGLONG cpu = (((ULONGLONG)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((ULONGLONG)u.dwHighDateTime << 32) | u.dwLowDateTime);
+    ULONGLONG wall = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    if (last_wall && wall > last_wall && si.dwNumberOfProcessors) pct = (int)((cpu - last_cpu) * 100 / ((wall - last_wall) * si.dwNumberOfProcessors));
+    last_cpu = cpu; last_wall = wall;
+    return pct > 100 ? 100 : pct;
+}
+typedef struct { DWORD CStatus; union { LONG longValue; double doubleValue; LONGLONG largeValue; LPCSTR AnsiStringValue; LPCWSTR WideStringValue; }; } pdh_value;
+typedef struct { LPWSTR szName; pdh_value FmtValue; } pdh_item;
+static int usage_gpu(void)
+{
+    static HMODULE dll;
+    static LONG (WINAPI *open_q)(LPCWSTR, DWORD_PTR, HANDLE *);
+    static LONG (WINAPI *add_c)(HANDLE, LPCWSTR, DWORD_PTR, HANDLE *);
+    static LONG (WINAPI *collect)(HANDLE);
+    static LONG (WINAPI *array)(HANDLE, DWORD, DWORD *, DWORD *, pdh_item *);
+    static HANDLE q, counter;
+    static int tried;
+    if (!tried) {
+        wchar_t path[128];
+        tried = 1;
+        dll = LoadLibraryA("pdh.dll");               /* netsec: allow (the system performance counters DLL, a fixed name, for the stats' GPU line) */
+        if (!dll) return -1;
+        open_q = (LONG (WINAPI *)(LPCWSTR, DWORD_PTR, HANDLE *))(void *)GetProcAddress(dll, "PdhOpenQueryW");
+        add_c = (LONG (WINAPI *)(HANDLE, LPCWSTR, DWORD_PTR, HANDLE *))(void *)GetProcAddress(dll, "PdhAddEnglishCounterW");
+        collect = (LONG (WINAPI *)(HANDLE))(void *)GetProcAddress(dll, "PdhCollectQueryData");
+        array = (LONG (WINAPI *)(HANDLE, DWORD, DWORD *, DWORD *, pdh_item *))(void *)GetProcAddress(dll, "PdhGetFormattedCounterArrayW");
+        if (!open_q || !add_c || !collect || !array) return -1;
+        _snwprintf(path, 128, L"\\GPU Engine(pid_%lu*engtype_3D)\\Utilization Percentage", (unsigned long)GetCurrentProcessId());
+        if (open_q(NULL, 0, &q) != 0 || add_c(q, path, 0, &counter) != 0) { q = NULL; return -1; }
+    }
+    if (!q || collect(q) != 0) return -1;
+    DWORD size = 0, count = 0;
+    if ((DWORD)array(counter, 0x00000200 /* PDH_FMT_DOUBLE */, &size, &count, NULL) != 0x800007D2u /* PDH_MORE_DATA */ || !size) return 0;
+    pdh_item *items = malloc(size);
+    if (!items) return -1;
+    double sum = 0;
+    if (array(counter, 0x00000200, &size, &count, items) == 0)
+        for (DWORD i = 0; i < count; i++) sum += items[i].FmtValue.doubleValue;
+    free(items);
+    return sum > 100 ? 100 : (int)(sum + 0.5);
+}
+#else
+#include <time.h>
+static int usage_cpu(void)
+{
+    static double last_cpu, last_wall;
+    struct timespec c, w;
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c) || clock_gettime(CLOCK_MONOTONIC, &w)) return -1;
+    double cpu = c.tv_sec + c.tv_nsec / 1e9, wall = w.tv_sec + w.tv_nsec / 1e9;
+    int n = SDL_GetCPUCount(), pct = -1;
+    if (last_wall > 0 && wall > last_wall && n > 0) pct = (int)((cpu - last_cpu) * 100 / ((wall - last_wall) * n) + 0.5);
+    last_cpu = cpu; last_wall = wall;
+    return pct > 100 ? 100 : pct;
+}
+static int usage_gpu(void) { return -1; }
+#endif
+
 void ob_plat_frame_done(int is_new)
 {
     uint32_t now = SDL_GetTicks(), ms = now - P.fps_since;
     if (R_chat) ob_chat_tick(R_chat);
     P.fps_all++;
     if (is_new) P.fps_frames++;
+    if (P.fps_last && (int)(now - P.fps_last) > P.fps_gap) P.fps_gap = (int)(now - P.fps_last);
+    P.fps_last = now;
     if (ms < 1000) return;
     P.fps_shown = (int)((P.fps_all * 1000u + ms / 2) / ms);
     P.fps_new = (int)((P.fps_frames * 1000u + ms / 2) / ms);
+    P.fps_worst = P.fps_gap;
+    P.fps_gap = 0;
     P.fps_frames = P.fps_all = 0;
     P.fps_since = now;
+    if (P.host && P.host->stats) { P.cpu_pct = usage_cpu(); P.gpu_pct = usage_gpu(); }   /* (only while shown: the counters cost a little) */
 }
 
 static void fps_draw(void)
@@ -1060,11 +1138,13 @@ static void fps_draw(void)
     char l1[40], l2[40], l3[40];
     ob_host *h = P.host;
     SDL_Rect src, to;
-    snprintf(l1, sizeof l1, "FPS %d  NEW %d", P.fps_shown, P.fps_new);
+    snprintf(l1, sizeof l1, "FPS %d  NEW %d  MAX %dMS", P.fps_shown, P.fps_new, P.fps_worst);
     if (h->refresh == OB_REFRESH_70) snprintf(l2, sizeof l2, "70HZ VSYNC %s", h->vsync ? "ON" : "OFF");
     else if (h->refresh == OB_REFRESH_60) snprintf(l2, sizeof l2, "60HZ VSYNC %s", h->vsync ? "ON" : "OFF");
     else snprintf(l2, sizeof l2, "VRR VSYNC %s", h->vsync ? "ON" : "OFF");
-    snprintf(l3, sizeof l3, "CPU -- GPU --");
+    if (P.cpu_pct < 0) snprintf(l3, sizeof l3, "CPU --"); else snprintf(l3, sizeof l3, "CPU %d%%", P.cpu_pct);
+    if (P.gpu_pct < 0) snprintf(l3 + strlen(l3), sizeof l3 - strlen(l3), " GPU --");
+    else snprintf(l3 + strlen(l3), sizeof l3 - strlen(l3), " GPU %d%%", P.gpu_pct);
     {
         const char *const line[3] = { l1, l2, l3 };
         int bw = 0, bh = 0, ww = 0, wh = 0;
