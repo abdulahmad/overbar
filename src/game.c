@@ -173,9 +173,142 @@ static int row_at(const ob_host *h, int r)
     return -1;
 }
 
+/* sub-pages (ob_game_set_sections) */
+static const ob_game_section *game_secs;
+static int game_nsecs;
+static int (*game_counted)(int index, int value);
+void ob_game_set_sections(const ob_game_section *sections, int n)
+{
+    game_secs = sections;
+    game_nsecs = sections ? (n < OB_GAME_SECTIONS_MAX ? n : OB_GAME_SECTIONS_MAX) : 0;
+    if (sections && n > OB_GAME_SECTIONS_MAX) fprintf(stderr, "overbar: %d Game sections, only the first %d shown\n", n, OB_GAME_SECTIONS_MAX);
+}
+void ob_game_set_counted(int (*counted)(int index, int value)) { game_counted = counted; }
+
+static int sec_of(const ob_game_opt *o) { return o->group >= 0 && o->group < game_nsecs ? o->group : -1; }
+/* 1 when section s is a or lies below it */
+static int sec_under(int s, int a)
+{
+    int d;
+    for (d = 0; s >= 0 && d < OB_GAME_SECTIONS_MAX; d++, s = game_secs[s].parent) if (s == a) return 1;
+    return 0;
+}
+/* the rows shown in section a and the sections below it: how many count (*total) and how many of those are on */
+static int sec_count(const ob_host *h, int a, int *total)
+{
+    int i, on = 0, k = nopts(h);
+    *total = 0;
+    for (i = 0; i < k; i++) {
+        const ob_game_opt *o = &h->game_ops.opts[i];
+        int c;
+        if (!o->label || !sec_under(sec_of(o), a)) continue;
+        c = game_counted ? game_counted(i, h->game_value[i]) : h->game_value[i] != 0;
+        if (c < 0) continue;
+        (*total)++;
+        on += c > 0;
+    }
+    return on;
+}
+/* 1 when a row is shown in section a or below it */
+static int sec_shown(const ob_host *h, int a)
+{
+    int i, k = nopts(h);
+    for (i = 0; i < k; i++) if (h->game_ops.opts[i].label && sec_under(sec_of(&h->game_ops.opts[i]), a)) return 1;
+    return 0;
+}
+
+const char *ob_game_page_title(const ob_host *h)
+{
+    static char t[160];
+    int chain[OB_GAME_SECTIONS_MAX], nc = 0, s = h ? h->game_node - 1 : -1;
+    if (!game_secs || s < 0 || s >= game_nsecs) return ob_game_title(h);
+    for (; s >= 0 && nc < OB_GAME_SECTIONS_MAX; s = game_secs[s].parent) chain[nc++] = s;
+    snprintf(t, sizeof t, "%s", ob_game_title(h));
+    while (nc--) {
+        size_t l = strlen(t);
+        snprintf(t + l, sizeof t - l, " > %s", game_secs[chain[nc]].title ? game_secs[chain[nc]].title : "");
+    }
+    return t;
+}
+const char *ob_game_section_help(int id)
+{
+    int s = id - OB_ID_GAME_SECTION;
+    return game_secs && s >= 0 && s < game_nsecs ? game_secs[s].help : NULL;
+}
+int ob_game_open(ob_host *h, int id)
+{
+    int s = id - OB_ID_GAME_SECTION;
+    if (!game_secs || s < 0 || s >= game_nsecs) return 0;
+    h->game_node = s + 1;
+    return 1;
+}
+int ob_game_up(ob_host *h)
+{
+    int s = h->game_node - 1;
+    if (!game_secs || s < 0 || s >= game_nsecs) { h->game_node = 0; return 0; }
+    h->game_node = game_secs[s].parent + 1;
+    if (h->game_node < 0 || h->game_node > game_nsecs) h->game_node = 0;
+    return OB_ID_GAME_SECTION + s + 1;
+}
+
+static void game_row(const ob_host *h, int i, ob_item *it)
+{
+    const ob_game_opt *o = &h->game_ops.opts[i];
+    memset(it, 0, sizeof *it);
+    it->id = OB_ID_GAME_OPT + i;
+    it->kind = MDRT_ITEM_CHOICE;
+    it->label = o->label;
+    it->choices = o->choices;
+    it->nchoices = o->nchoices;
+    it->value = h->game_value[i];
+    it->dim = ob_game_dimmed(i);
+    if (h->game_session && o->net) snprintf(it->detail, sizeof it->detail, "the host's, online");
+}
+
+/* a sub-page: on the first page the preset is already there; the page's own rows, then its sections (with their counts) */
+static int section_items(const ob_host *h, ob_item *out, int n, int cap)
+{
+    int node = h->game_node - 1, r, s, k = nopts(h), rows = 0;
+    if (node >= game_nsecs) node = -1;
+    for (r = 0; r < k && n < cap; r++) {
+        int i = row_at(h, r);
+        if (i < 0 || !h->game_ops.opts[i].label || sec_of(&h->game_ops.opts[i]) != node) continue;
+        if (node < 0) continue;                             /* (the first page: loose rows go after the sections) */
+        game_row(h, i, &out[n++]);
+        rows++;
+    }
+    if (rows && n < cap) { memset(&out[n], 0, sizeof out[n]); out[n++].kind = OB_ITEM_SEP; }
+    for (s = 0; s < game_nsecs && n < cap; s++) {
+        int on, total;
+        ob_item *it;
+        if (game_secs[s].parent != node || !sec_shown(h, s)) continue;
+        on = sec_count(h, s, &total);
+        it = &out[n++];
+        memset(it, 0, sizeof *it);
+        it->id = OB_ID_GAME_SECTION + s;
+        it->kind = MDRT_ITEM_ACTION;
+        it->label = game_secs[s].title;
+        if (total) snprintf(it->detail, sizeof it->detail, "%d of %d  >", on, total);
+        else snprintf(it->detail, sizeof it->detail, ">");
+    }
+    if (node < 0) {                                         /* rows that name no section: on the first page, after the sections */
+        int first = 1;
+        for (r = 0; r < k && n < cap; r++) {
+            int i = row_at(h, r);
+            if (i < 0 || !h->game_ops.opts[i].label || sec_of(&h->game_ops.opts[i]) >= 0) continue;
+            if (first && n > 0 && n < cap) { memset(&out[n], 0, sizeof out[n]); out[n++].kind = OB_ITEM_SEP; }
+            first = 0;
+            if (n < cap) game_row(h, i, &out[n++]);
+        }
+    }
+    if (n > 0 && out[n - 1].kind == OB_ITEM_SEP) n--;
+    return n;
+}
+
 int ob_game_items(const ob_host *h, ob_item *out, int cap)
 {
     int i, n = 0, k = nopts(h), np = npresets(h);
+    if (game_secs && h->game_node > 0) return section_items(h, out, 0, cap);
     if (np && cap > 2) {
         static const char *names[OB_GAME_PRESETS_MAX + 1];
         ob_item *it = &out[n++];
@@ -191,6 +324,7 @@ int ob_game_items(const ob_host *h, ob_item *out, int cap)
         memset(&out[n], 0, sizeof out[n]);
         out[n++].kind = OB_ITEM_SEP;
     }
+    if (game_secs) return section_items(h, out, n, cap);
     int r, prev_group = 0x7FFFFFFF;
     for (r = 0; r < k && n < cap; r++) {
         const ob_game_opt *o;

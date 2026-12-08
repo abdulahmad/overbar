@@ -202,6 +202,7 @@ enum {
     OB_ID_OPTS_MENU_MOVIE,
     OB_ID_MOVIE_OWN,            /* Scaling (Movie): the game's scaling or the movie's own */
     OB_ID_SEASON_TEAM = 800,    /* + a team 0..31: claim that team */
+    OB_ID_GAME_SECTION = 840,   /* + a section's index: open that Game sub-page (OB_GAME_SECTIONS_MAX) */
     OB_ID_GAME_OPT = 900,       /* + an option's index: one row of the Game page */
     OB_ID_ADDON = 1100          /* (past the Game page's OB_GAME_OPTS_MAX rows) */
 };
@@ -322,6 +323,21 @@ int ob_game_dimmed(int index);
 void ob_game_set_order(const int *order, int n);
 void ob_game_set_group_names(const char *const *names, int n);
 const char *ob_game_help(int index);
+/* Sub-pages (ob_game_set_sections): the Game page becomes a tree. Each option's group is then the index of its section
+ * (sections[group]); the first page shows the Preset row, the top sections (parent -1), then any row whose group names no
+ * section. A section's page shows its own rows first (a family's switch, such as "All fixes"), then its sections. Each
+ * section line says how many of its rows (its sections' too) are on: "5 of 7". A row counts as on when its value is not 0,
+ * unless counted(index, value) is given: 1 on, 0 off, -1 not counted (a switch for the rows below it). A section with no
+ * row shown (labels NULL) is left out. Back goes to the section above. NULL: one flat page (group = headings, as before). */
+#define OB_GAME_SECTIONS_MAX 60  /* (OB_ID_GAME_SECTION + index stays under OB_ID_GAME_OPT) */
+typedef struct ob_game_section {
+    const char *title;
+    int parent;                 /* the section above, -1: on the first page */
+    const char *help;           /* the line under the title while the section is highlighted (NULL: none) */
+} ob_game_section;
+void ob_game_set_sections(const ob_game_section *sections, int n);
+void ob_game_set_counted(int (*counted)(int index, int value));
+const char *ob_game_section_help(int id);           /* the help of a section row by its item id, else NULL */
 
 typedef struct ob_game_ops {
     const char *title;          /* the page and its main-page row ("Game" when NULL) */
@@ -398,6 +414,7 @@ typedef struct ob_host {
     int game_value[OB_GAME_OPTS_MAX];
     int game_kept[OB_GAME_OPTS_MAX];    /* this machine's choices while a session uses the host's */
     int game_session;
+    int game_node;              /* the Game sub-page shown: its section + 1, 0 the first page */
     int ngame_stash;            /* ini lines read before the client gave its options */
     char game_stash[OB_GAME_OPTS_MAX][2][48];
     struct ob_season *season;   /* the Season page (NULL: hidden; the client's, Overbar does not own it) */
@@ -652,6 +669,9 @@ int ob_game_get(const ob_host *h, int index);
 void ob_game_set(ob_host *h, int index, int value);
 int ob_game_apply(ob_host *h, int id, int value);      /* a Game page row picked: 1 if it was one */
 int ob_game_items(const ob_host *h, ob_item *out, int cap);
+const char *ob_game_page_title(const ob_host *h);   /* the Game page's title: "Game", or "Game > Fixes > NOSE4Web" on a sub-page */
+int ob_game_open(ob_host *h, int id);               /* a section row picked: its page is now the one shown (1), else 0 */
+int ob_game_up(ob_host *h);                         /* Back on a sub-page: the section it is in, its row returned + 1 (OB_ID_GAME_SECTION + s + 1); 0 on the first page */
 const char *ob_game_title(const ob_host *h);
 void ob_game_write_ini(const ob_host *h, FILE *f);
 int ob_game_read_ini(ob_host *h, const char *key, const char *value);   /* 1 if it was a game_ key */

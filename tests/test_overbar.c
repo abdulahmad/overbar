@@ -802,6 +802,65 @@ static void test_render(void)
     puts("render: ok");
 }
 
+/* sub-pages: sections from ob_game_set_sections, counts, open and Back through the overlay */
+static int sec_pick(ob_host *h, int id)
+{
+    int i;
+    for (i = 0; i < h->overlay.count; i++) if (h->overlay.items[i].id == id) { h->overlay.sel = i; return 1; }
+    return 0;
+}
+static void test_game_sections(void)
+{
+    static const ob_game_opt opts[] = {
+        { "feel_preset", "Feel", g_preset, 3, 1, 1, 0 },       /* section A */
+        { "skate_speed", "Skating speed", g_src, 3, 0, 1, 1 }, /* section B, under A */
+        { "fights", "Fights", g_onoff, 2, 1, 1, 9 },           /* no section: the first page */
+        { "hidden", NULL, g_onoff, 2, 1, 0, 2 },               /* section C: no row shown, C left out */
+    };
+    static const ob_game_section secs[] = { { "A", -1, "about A" }, { "B", 0, NULL }, { "C", -1, NULL } };
+    ob_host h;
+    ob_game_ops ops;
+    ob_item items[OB_ITEMS_MAX];
+    int n, i, c = 0;
+    memset(&ops, 0, sizeof ops);
+    ops.opts = opts;
+    ops.nopts = 4;
+    ob_host_init(&h, OB_PORT_GENESIS, OB_PROFILE_DESKTOP);
+    ob_game_set_ops(&h, &ops);
+    ob_game_set_sections(secs, 3);
+    n = ob_page_items(&h, OB_PAGE_GAME, items, OB_ITEMS_MAX);
+    CHECK(items[0].id == OB_ID_GAME_SECTION + 0 && items[0].kind == MDRT_ITEM_ACTION);
+    CHECK(strcmp(items[0].detail, "1 of 2  >") == 0);           /* Feel on, Skating speed off (B's row counts in A) */
+    for (i = 0; i < n; i++) c += items[i].id == OB_ID_GAME_SECTION + 2;
+    CHECK(c == 0);
+    CHECK(items[1].kind == OB_ITEM_SEP && items[2].id == OB_ID_GAME_OPT + 2 && items[n - 1].id == OB_ID_BACK);
+    CHECK(strcmp(ob_game_section_help(OB_ID_GAME_SECTION), "about A") == 0);
+
+    ob_overlay_open(&h);
+    CHECK(sec_pick(&h, OB_ID_GAME));
+    ob_overlay_input(&h, MDRT_MENU_OK);
+    CHECK(h.overlay_page == OB_PAGE_GAME && h.game_node == 0);
+    CHECK(sec_pick(&h, OB_ID_GAME_SECTION + 0));
+    ob_overlay_input(&h, MDRT_MENU_OK);
+    CHECK(h.game_node == 1 && strcmp(ob_game_page_title(&h), "Game > A") == 0);
+    CHECK(h.overlay.items[0].id == OB_ID_GAME_OPT + 0);         /* its own row first, then B */
+    CHECK(sec_pick(&h, OB_ID_GAME_SECTION + 1));
+    CHECK(strcmp(h.overlay.items[h.overlay.sel].detail, "0 of 1  >") == 0);
+    ob_overlay_input(&h, MDRT_MENU_OK);
+    CHECK(h.game_node == 2 && strcmp(ob_game_page_title(&h), "Game > A > B") == 0);
+    ob_overlay_input(&h, MDRT_MENU_BACK);                       /* back to A, B's row highlighted */
+    CHECK(h.overlay_page == OB_PAGE_GAME && h.game_node == 1);
+    CHECK(h.overlay.items[h.overlay.sel].id == OB_ID_GAME_SECTION + 1);
+    ob_overlay_input(&h, MDRT_MENU_BACK);
+    CHECK(h.overlay_page == OB_PAGE_GAME && h.game_node == 0);
+    CHECK(h.overlay.items[h.overlay.sel].id == OB_ID_GAME_SECTION + 0);
+    ob_overlay_input(&h, MDRT_MENU_BACK);
+    CHECK(h.overlay_page == OB_PAGE_MAIN);
+    ob_game_set_sections(NULL, 0);
+    ob_host_free(&h);
+    puts("game sections: ok");
+}
+
 static void test_game_page(void)
 {
     ob_host h, g;
@@ -1278,6 +1337,7 @@ int main(void)
     test_look_render();
     test_render();
     test_game_page();
+    test_game_sections();
     test_season_page();
     test_vmenu_and_sfx();
     test_autoscroll();

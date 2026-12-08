@@ -21,7 +21,7 @@ static const char *page_title(const ob_host *h, int page)
     case OB_PAGE_CAPTURE: return "Capture";
     case OB_PAGE_ONLINE: return "Online Play";
     case OB_PAGE_KEYS: return "Keys";
-    case OB_PAGE_GAME: return ob_game_title(h);
+    case OB_PAGE_GAME: return ob_game_page_title(h);
     case OB_PAGE_SEASON: return "Season";
     case OB_PAGE_SEASON_TEAMS: return "Pick a team";
     case OB_PAGE_SCALE_HI: return "Scaling (Hi-Res)";
@@ -168,6 +168,17 @@ static void go_page(ob_host *h, int page)
     ob_overlay_build(h);
 }
 
+/* Back on a Game sub-page: the section above it, with the row of the one left highlighted (1); 0 on the first page */
+static int game_up(ob_host *h)
+{
+    int from;
+    if (h->overlay_page != OB_PAGE_GAME || h->game_node <= 0) return 0;
+    from = ob_game_up(h);
+    go_page(h, OB_PAGE_GAME);
+    if (from) mdrt_menu_select(&h->overlay, from - 1);
+    return 1;
+}
+
 static int pointer_hand[3];
 void ob_pointer_hand_set(int who, int on) { if (who >= 0 && who < 3) pointer_hand[who] = on != 0; }
 int ob_pointer_hand(int who) { return who >= 0 && who < 3 && pointer_hand[who]; }
@@ -251,10 +262,12 @@ int ob_overlay_input(ob_host *h, int mdrt_input)
     if (id == MDRT_MENU_CLOSE) {
         if (h->overlay_page == OB_PAGE_MAIN) ob_overlay_close(h);
         else if (mister_up(h)) ob_overlay_build(h);
+        else if (game_up(h)) {}
         else go_page(h, parent_page(h, h->overlay_page));
         return h->overlay_open;
     }
     if (id == MDRT_MENU_NOTHING) return 1;
+    if (h->overlay_page == OB_PAGE_GAME && ob_game_open(h, id)) { go_page(h, OB_PAGE_GAME); return 1; }
     switch (id) {
     case OB_ID_RESUME: ob_overlay_close(h); return 0;
     case OB_ID_QUIT: h->request_quit = 1; ob_overlay_close(h); return 0;
@@ -273,7 +286,7 @@ int ob_overlay_input(ob_host *h, int mdrt_input)
     case OB_ID_CAPTURE: go_page(h, OB_PAGE_CAPTURE); return 1;
     case OB_ID_ONLINE: go_page(h, OB_PAGE_ONLINE); return 1;
     case OB_ID_KEYS: go_page(h, OB_PAGE_KEYS); return 1;
-    case OB_ID_GAME: go_page(h, OB_PAGE_GAME); return 1;
+    case OB_ID_GAME: h->game_node = 0; go_page(h, OB_PAGE_GAME); return 1;
     case OB_ID_SEASON: ob_season_opened(h); go_page(h, OB_PAGE_SEASON); return 1;
     case OB_ID_SEASON_PICK:
         ob_season_apply(h, id, 0);
@@ -311,6 +324,7 @@ int ob_overlay_input(ob_host *h, int mdrt_input)
         return 1;
     case OB_ID_BACK:
         if (mister_up(h)) { ob_overlay_build(h); return 1; }
+        if (game_up(h)) return 1;
         go_page(h, parent_page(h, h->overlay_page));
         return 1;
     case OB_ID_MISTER_PRESET:
@@ -403,7 +417,7 @@ void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch)
     if (h->overlay_page == OB_PAGE_GAME) {      /* the highlighted row's description, under the title */
         const mdrt_menu *gm = &h->overlay;
         int id = gm->sel >= 0 && gm->sel < gm->count ? gm->items[gm->sel].id : 0, oi = id - OB_ID_GAME_OPT;
-        const char *hp = oi >= 0 && oi < h->game_ops.nopts ? ob_game_help(oi) : NULL;
+        const char *hp = oi >= 0 && oi < h->game_ops.nopts ? ob_game_help(oi) : ob_game_section_help(id);
         snprintf(h->overlay.subtitle, sizeof h->overlay.subtitle, "%s%s", hp && h->overlay_vec ? "\x01" : "", hp ? hp : "");
     }
     if (h->overlay_vec) {                       /* vector type: straight alpha, the shade is in the buffer itself */
