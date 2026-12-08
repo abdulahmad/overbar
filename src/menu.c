@@ -540,7 +540,7 @@ int ob_page_items(const ob_host *h, int page, ob_item *out, int cap)
     case OB_PAGE_GAME: {
         int a;
         n = ob_game_items(h, out, cap - 1);
-        if (h->naddons) {
+        if (h->naddons && h->game_node <= 0) {     /* (the client's own rows: on the first page, not a sub-page) */
             if (n) begin_group(out, &n, cap);
             for (a = 0; a < h->naddons; a++) {
                 const ob_addon *ad = &h->addons[a];

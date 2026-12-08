@@ -375,6 +375,7 @@ static void apply_cmd(int id, int value)
         if (!g_host->overlay_open) ob_overlay_open(g_host);
         if (id == OB_ID_SCALE_MOVIE) g_host->video_class = OB_CLASS_MOVIE;
         g_host->overlay_page = id == OB_ID_GAME ? OB_PAGE_GAME : OB_PAGE_SCALE_MOVIE;
+        g_host->game_node = 0;
         g_host->overlay.sel = 0;
         ob_overlay_build(g_host);
         if (g_shell.redraw) g_shell.redraw();
