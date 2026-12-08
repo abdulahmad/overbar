@@ -22,6 +22,7 @@ static const char *mode_label[OB_MODE_COUNT] = {
 };
 static const char *refresh_name[3] = { "60", "70", "vrr" };
 static const char *pointer_name[3] = { "auto", "show", "hide" };
+static const char *blend_name[3] = { "off", "dither", "soft" };
 static const char *net_role_name[3] = { "host", "join", "both" };
 static const char *height_name[4] = { "fit", "integer", "overscan", "auto-crop" };
 static const char *height_label[4] = {
@@ -74,6 +75,14 @@ static void look_init(ob_look *l, int console, int lores)
     (void)lores;
 }
 
+/* the Blend setting (the Video page of a port that offers it, blend_ok) lives in the looks the game's picture is drawn with (not the hi-res menus, the box or the overlay) */
+static void blend_sync(ob_host *h)
+{
+    h->blend = h->blend < 0 || h->blend > 2 || !h->blend_ok ? 0 : h->blend;
+    h->lores.blend = h->movie.blend = h->blend;
+    h->hires.blend = 0;
+}
+
 void ob_defaults_apply(ob_host *h, ob_profile profile)
 {
     int console = h->console_dar;
@@ -89,6 +98,8 @@ void ob_defaults_apply(ob_host *h, ob_profile profile)
     h->movie.crt = OB_CRT_SOFT;
     h->movie.height = OB_HEIGHT_AUTO_CROP;
     h->movie_own = 0;
+    h->blend = 0;
+    blend_sync(h);
     h->stats = 0;
     h->volume = 80;
     h->mute = 0;
@@ -416,6 +427,7 @@ int ob_host_save_ini(const ob_host *h)
     if (h->nframe_choices > 0) fprintf(f, "frame_rate=%d\n", h->frame_rate);
     fprintf(f, "stats=%s\n", h->stats ? "on" : "off");
     fprintf(f, "windows_pointer=%s\n", pointer_name[h->pointer % 3]);
+    if (h->blend_ok) fprintf(f, "blend=%s\n", blend_name[h->blend % 3]);
     write_look(f, "lores", &h->lores, h->console_dar, 1);
     if (h->has_hires) write_look(f, "hires", &h->hires, 0, 0);
     if (h->has_movie) {
@@ -460,6 +472,7 @@ int ob_host_load_ini(ob_host *h, const char *path)
         else if (!strcmp(k, "windows_pointer"))
             h->pointer = !strcmp(v, "show") || !strcmp(v, "always show") ? 1
                 : !strcmp(v, "hide") || !strcmp(v, "always hide") ? 2 : 0;
+        else if (!strcmp(k, "blend")) h->blend = name_index(v, blend_name, 3, 0);
         else if (!strcmp(k, "volume")) h->volume = atoi(v);
         else if (!strcmp(k, "mute")) h->mute = !strcmp(v, "on");
         else if (!strcmp(k, "menu_sounds")) h->menu_sounds = strcmp(v, "off") != 0;
@@ -493,6 +506,7 @@ int ob_host_load_ini(ob_host *h, const char *path)
                 looks[i]->mask_scale = ms;
             }
     }
+    blend_sync(h);
     h->wrote_defaults = 0;
     return 1;
 }
@@ -544,7 +558,7 @@ int ob_host_apply(ob_host *h, ob_class cls, int id, int value)
     case OB_ID_VSYNC: h->vsync = value; break;
     case OB_ID_FRAME_RATE: h->frame_rate = value; break;
     case OB_ID_STATS: h->stats = value; break;
-    case OB_ID_BLEND: h->blend = value; break;
+    case OB_ID_BLEND: h->blend = value; blend_sync(h); break;
     case OB_ID_POINTER: h->pointer = value; break;
     case OB_ID_FM_CORE: h->fm_core = value; break;
     case OB_ID_FM_CHIP: h->fm_chip = value; break;

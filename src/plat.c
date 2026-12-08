@@ -1331,7 +1331,10 @@ static void osk_draw_screen(const SDL_Rect *dst)
         int dw = 0, dh = 0;
         to = *dst;
         sd_ox = to.x; sd_oy = to.y; sd_t = t; sd_mw = mw; sd_mh = mh; sd_tw = to.w; sd_th = to.h;
-        if (ob_render_cpu(&P.host->lores, P.hk.cls, px, mw, mh, mw, dst->w, dst->h, &out, &dw, &dh) && out && dw > 0 && dh > 0) {
+        static ob_look slook;                               /* (the game's look without Blend: the screen is Overbar's drawing) */
+        slook = P.host->lores;
+        slook.blend = 0;
+        if (ob_render_cpu(&slook, P.hk.cls, px, mw, mh, mw, dst->w, dst->h, &out, &dw, &dh) && out && dw > 0 && dh > 0) {
             if (!stex || stw != dw || sth != dh) {
                 if (stex) SDL_DestroyTexture(stex);
                 stex = SDL_CreateTexture(P.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, dw, dh);

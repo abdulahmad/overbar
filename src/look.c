@@ -387,6 +387,38 @@ static void run(const job *j, int phase)
 }
 #endif
 
+/* ---- Blend (PulseMan's mdrt_look_blend, 1nputs) ---- */
+static uint32_t mix2(uint32_t a, uint32_t b) { return 0xFF000000u | (((a & 0xFEFEFEu) + (b & 0xFEFEFEu)) >> 1); }
+static uint32_t mix121(uint32_t l, uint32_t c, uint32_t r)
+{
+    uint32_t out = 0xFF000000u;
+    int sh;
+    for (sh = 0; sh <= 16; sh += 8)
+        out |= (((l >> sh & 0xFF) + 2 * (c >> sh & 0xFF) + (r >> sh & 0xFF) + 2) >> 2) << sh;
+    return out;
+}
+
+const uint32_t *ob_blend(int mode, const uint32_t *src, int w, int h, int pitch)
+{
+    static uint32_t *buf;
+    static long cap;
+    int x, y;
+    if (mode <= 0 || mode > 2 || !src || w < 1 || h < 1) return src;
+    if (pitch < w) pitch = w;
+    if (!grow((void **)&buf, &cap, (long)w * h, sizeof *buf)) return src;
+    for (y = 0; y < h; y++) {
+        const uint32_t *p = src + (long)y * pitch;
+        uint32_t *o = buf + (long)y * w;
+        for (x = 0; x < w; x++) {
+            uint32_t c = p[x], l = p[x > 0 ? x - 1 : 0], r = p[x < w - 1 ? x + 1 : w - 1];
+            if (mode == 2) o[x] = mix121(l, c, r);
+            else if (l == r && c != l && ((x >= 2 && p[x - 2] == c) || (x + 2 < w && p[x + 2] == c))) o[x] = mix2(c, l);
+            else o[x] = c;
+        }
+    }
+    return buf;
+}
+
 int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw, int sh, int spitch,
                   int out_w, int out_h, uint32_t **dst, int *dw, int *dh)
 {
@@ -396,6 +428,7 @@ int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw
     job j;
     if (!src || sw < 1 || sh < 1 || out_w < 1 || out_h < 1) return 0;
     if (spitch < sw) spitch = sw;
+    if (look && look->blend) { src = ob_blend(look->blend, src, sw, sh, spitch); spitch = sw; }
     while ((long)(ow = out_w / d) * (oh = out_h / d) > MAX_PX) d++;
     if (ow < 1 || oh < 1) return 0;
     ob_render_plan_get(look, cls, sw, sh, ow, oh, &plan);

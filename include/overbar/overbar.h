@@ -253,6 +253,7 @@ typedef struct ob_look {
     /* Paths under mister/, kind 0 H, 1 V, 2 gamma, 3 mask, 4 the preset last picked (its
      * filters are copied into 0-3). Empty is none. */
     char mister_path[5][192];
+    int blend;                  /* 0 off, 1 dither, 2 soft: the host's Blend, copied into the lo-res and movie looks (ob_blend) */
 } ob_look;
 
 /* ---- online play ------------------------------------------------------
@@ -348,7 +349,8 @@ typedef struct ob_host {
     int movie_own;              /* 1: movies use the movie look; 0: the game's (lo-res) look */
     int volume, mute;
     int menu_sounds;                  /* the overlay makes a sound when it moves, goes in and goes back (default on; the Menu sounds setting) */
-    int blend;                  /* 0 off, 1 dither, 2 soft (PulseMan) */
+    int blend;                  /* 0 off, 1 dither, 2 soft (PulseMan): the Video page's Blend, drawn by ob_render_cpu / ob_gl_render */
+    int blend_ok;               /* the port offers Blend (set before ob_host_load_ini); 0: no row, always off */
     int pointer;                /* 0 auto, 1 show, 2 hide */
     /* Frame rate (Video page, after Refresh): how often the game itself draws, for games whose camera or animation moves a step
      * per drawn frame. The client gives the choices (ob_frame_rate_choices) and reads frame_rate; no choices: no row. */
@@ -504,6 +506,11 @@ void ob_render_set_filter(const char *name);            /* "nearest", "linear", 
 int ob_render_filter(void);
 /* The software renderer: any look (Sharp included) at out_w x out_h, from the same plan as the shader. Above about 2.1 million pixels it
  * draws at a whole fraction of the size, for the host to scale up. *dst is owned here and stays until the next call. 0 on bad input. */
+/* Blend, before any look: dither mixes a pixel between two of another colour (with its own colour again two along) with them, as a
+ * TV's blur did to the 1-pixel checks and stripes consoles used for more colours and see-through; soft mixes every pixel a quarter with
+ * each neighbour across. From PulseMan's mdrt_look_blend. The result is the source again when mode is 0, else a buffer of its own
+ * (pitch w) that the next call reuses. */
+const uint32_t *ob_blend(int mode, const uint32_t *src, int w, int h, int pitch);
 int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw, int sh, int spitch,
                   int out_w, int out_h, uint32_t **dst, int *dw, int *dh);
 

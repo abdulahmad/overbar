@@ -1207,6 +1207,33 @@ static void test_overlay_keeps_scroll(void)
     ob_host_free(&h);
 }
 
+static void test_blend(void)
+{
+    static const uint32_t row[8] = { 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFF0000FFu, 0xFF0000FFu, 0xFF0000FFu };
+    static const uint32_t line[5] = { 0xFF000000u, 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFF000000u };
+    const uint32_t *o;
+    ob_host h;
+    ob_item items[128];
+    int n;
+    CHECK(ob_blend(0, row, 8, 1, 8) == row);                          /* off: the picture as it is */
+    o = ob_blend(1, row, 8, 1, 8);                                    /* dither: the checks become their mix, the rest stays */
+    CHECK(o != row && o[1] == 0xFF7F7F7Fu && o[2] == 0xFF7F7F7Fu && o[3] == 0xFF7F7F7Fu && o[6] == 0xFF0000FFu);
+    o = ob_blend(1, line, 5, 1, 5);                                   /* a lone line one pixel wide stays */
+    CHECK(o[2] == 0xFFFFFFFFu);
+    o = ob_blend(2, line, 5, 1, 5);                                   /* soft: a quarter each side */
+    CHECK(o[1] == 0xFF404040u && o[2] == 0xFF808080u && o[3] == 0xFF404040u && o[0] == 0xFF000000u);
+    ob_host_init(&h, OB_PORT_GENESIS, OB_PROFILE_DESKTOP);           /* a port that does not offer it: no row, always off */
+    ob_host_apply(&h, OB_CLASS_LORES, OB_ID_BLEND, 1);
+    CHECK(h.blend == 0 && h.lores.blend == 0);
+    n = ob_video_items(&h, OB_CLASS_LORES, items, 128);
+    CHECK(!ob_items_contain(items, n, OB_ID_BLEND));
+    h.blend_ok = 1;                                                   /* the NHL 94 Genesis port */
+    ob_host_apply(&h, OB_CLASS_LORES, OB_ID_BLEND, 1);
+    CHECK(h.blend == 1 && h.lores.blend == 1 && h.movie.blend == 1 && h.hires.blend == 0);
+    n = ob_video_items(&h, OB_CLASS_LORES, items, 128);
+    CHECK(ob_items_contain(items, n, OB_ID_BLEND));
+}
+
 static void test_repeat(void)
 {
     ob_repeat r;
@@ -1256,6 +1283,7 @@ int main(void)
     test_autoscroll();
     test_overlay_keeps_scroll();
     test_repeat();
+    test_blend();
     if (fails) {
         fprintf(stderr, "%d check(s) failed\n", fails);
         return 1;

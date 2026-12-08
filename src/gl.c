@@ -541,6 +541,7 @@ void ob_gl_render(SDL_Window *win, const ob_look *look, ob_class cls, const uint
             if (mt.masks[i].res <= vh && mt.masks[i].res >= mt.masks[best].res) best = i;
         if (best != up_mask) { ob_gl_mister_mask(mt.masks[best].rgb, mt.masks[best].w, mt.masks[best].h); up_mask = best; }
     } else up_ok = 0;                            /* a port's own ob_gl_mister_tables may have replaced them */
+    if (look && look->blend) argb = ob_blend(look->blend, argb, w, h, w);
     ob_gl_draw(win, argb, w, h, vx, vy, vw, vh);
 }
 

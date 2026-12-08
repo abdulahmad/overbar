@@ -355,8 +355,10 @@ int ob_video_items(const ob_host *h, ob_class cls, ob_item *out, int cap)
     add_choice(out, &n, cap, OB_ID_VSYNC, "Vsync", off_on, 2, h->vsync);
     begin_group(out, &n, cap);
     add_choice(out, &n, cap, OB_ID_STATS, "Stats", off_on, 2, h->stats);
-    begin_group(out, &n, cap);
-    add_choice(out, &n, cap, OB_ID_BLEND, "Blend", blend_choices, 3, h->blend % 3);
+    if (h->blend_ok) {      /* (a port that offers it: the NHL 94 Genesis port only, Abdul 2026-12-07) */
+        begin_group(out, &n, cap);
+        add_choice(out, &n, cap, OB_ID_BLEND, "Blend", blend_choices, 3, h->blend % 3);
+    }
     begin_group(out, &n, cap);
     /* Same three as the 95 PC Display menu. Auto is each game's own rule for when its pointer is drawn. */
     add_choice(out, &n, cap, OB_ID_POINTER, "Windows pointer", pointer_choices, 3, h->pointer % 3);
