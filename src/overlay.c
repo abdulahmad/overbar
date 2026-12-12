@@ -7,6 +7,7 @@
  */
 #include "overbar/overbar.h"
 #include "overbar/vmenu.h"
+#include "overbar/vfont.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -410,6 +411,47 @@ int ob_overlay_input(ob_host *h, int mdrt_input)
     }
 }
 
+/* The Game page's pictures (ob_game_set_preview): the highlighted row's before and after, one over the other in the panel
+ * ob_vmenu keeps at the list's right, each under a small label, scaled to fit (bilinear, aspect kept, left aligned) */
+#define PREVIEW_W 280                           /* (the panel's width in 540-line units) */
+static void draw_pic(uint32_t *px, int w, int hgt, int pitch, const ob_game_pic *p, float x, float y, float bw, float bh)
+{
+    float k = bw / p->w < bh / p->h ? bw / p->w : bh / p->h;
+    int dw = (int)(p->w * k), dh = (int)(p->h * k), X0 = (int)x, Y0 = (int)y;
+    for (int yy = 0; yy < dh; yy++) {
+        int Y = Y0 + yy;
+        float sy = (yy + 0.5f) / k - 0.5f;
+        int y0 = sy < 0 ? 0 : (int)sy, y1 = y0 + 1 < p->h ? y0 + 1 : y0;
+        float fy = sy < 0 ? 0 : sy - y0;
+        if (Y < 0 || Y >= hgt) continue;
+        for (int xx = 0; xx < dw; xx++) {
+            int X = X0 + xx;
+            float sx = (xx + 0.5f) / k - 0.5f;
+            int x0 = sx < 0 ? 0 : (int)sx, x1 = x0 + 1 < p->w ? x0 + 1 : x0;
+            float fx = sx < 0 ? 0 : sx - x0;
+            uint32_t a = p->px[(size_t)y0 * p->pitch + x0], b = p->px[(size_t)y0 * p->pitch + x1],
+                     c = p->px[(size_t)y1 * p->pitch + x0], d = p->px[(size_t)y1 * p->pitch + x1], o = 0xFF000000u;
+            if (X < 0 || X >= w) continue;
+            for (int sh = 0; sh < 24; sh += 8) {
+                float t = ((a >> sh) & 255) * (1 - fx) + ((b >> sh) & 255) * fx, u = ((c >> sh) & 255) * (1 - fx) + ((d >> sh) & 255) * fx;
+                o |= (uint32_t)(t * (1 - fy) + u * fy + 0.5f) << sh;
+            }
+            px[(size_t)Y * pitch + X] = o;
+        }
+    }
+}
+static void draw_previews(uint32_t *px, int w, int hgt, int pitch, const ob_game_pic *before, const ob_game_pic *after)
+{
+    float box[4], s = hgt / 540.0f < 0.5f ? 0.5f : hgt / 540.0f, lab = 18 * s, each;
+    ob_vmenu_panel(w, hgt, box);
+    if (box[2] < 40 * s || box[3] < 80 * s) return;
+    each = (box[3] - 2 * lab - 8 * s) / 2;
+    ob_vf_draw(px, w, hgt, pitch, box[0], box[1] + 13 * s, OB_VF_REGULAR, 13 * s, 0xB4B4B8, 255, "Before", 0, 1);
+    draw_pic(px, w, hgt, pitch, before, box[0], box[1] + lab, box[2], each);
+    ob_vf_draw(px, w, hgt, pitch, box[0], box[1] + lab + each + 8 * s + 13 * s, OB_VF_REGULAR, 13 * s, 0xB4B4B8, 255, "After", 0, 1);
+    draw_pic(px, w, hgt, pitch, after, box[0], box[1] + 2 * lab + each + 8 * s, box[2], each);
+}
+
 void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch)
 {
     int y, x;
@@ -421,9 +463,19 @@ void ob_overlay_draw(ob_host *h, uint32_t *px, int w, int hgt, int pitch)
         snprintf(h->overlay.subtitle, sizeof h->overlay.subtitle, "%s%s", hp && h->overlay_vec ? "\x01" : "", hp ? hp : "");
     }
     if (h->overlay_vec) {                       /* vector type: straight alpha, the shade is in the buffer itself */
+        ob_game_pic before, after;
+        int sel_pics = 0, any = 0;
         for (y = 0; y < hgt; y++) memset(px + (size_t)y * pitch, 0, (size_t)w * 4);
+        if (h->overlay_page == OB_PAGE_GAME) {  /* (a row with pictures on this page: the list makes room for the panel) */
+            const mdrt_menu *gm = &h->overlay;
+            for (int i = 0; i < gm->count && !any; i++) any = ob_game_preview(gm->items[i].id - OB_ID_GAME_OPT, &before, &after);
+            if (any && gm->sel >= 0 && gm->sel < gm->count) sel_pics = ob_game_preview(gm->items[gm->sel].id - OB_ID_GAME_OPT, &before, &after);
+        }
+        ob_vmenu_set_panel(any ? PREVIEW_W : 0);
         ob_vmenu_set_dim(overlay_dim, OB_ITEMS_MAX);
         ob_vmenu_draw(&h->overlay, px, w, hgt, pitch, h->overlay_name, h->overlay_platform);
+        if (sel_pics) draw_previews(px, w, hgt, pitch, &before, &after);
+        ob_vmenu_set_panel(0);
         return;
     }
     /* Caller fills the buffer with 0x00040404. The dim turns that into 0x010101,

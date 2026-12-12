@@ -11,6 +11,10 @@
 /* draws into a straight-alpha ARGB buffer (cleared to 0 by the caller); name / platform may be NULL */
 /* the rows to draw greyed, by their place in the menu's list (NULL: none); the overlay sets it before each drawing */
 void ob_vmenu_set_dim(const unsigned char *dim, int n);
+/* room kept at the right of the list for a panel (ob_overlay_draw's Game page pictures), in units of a 540-line window; 0: none.
+ * ob_vmenu_panel gives the panel's box (x, y, w, h) for the last geometry at that window size */
+void ob_vmenu_set_panel(float width);
+void ob_vmenu_panel(int w, int h, float box[4]);
 void ob_vmenu_draw(mdrt_menu *m, uint32_t *px, int w, int h, int pitch, const char *name, const char *platform);
 /* the item under a pixel of the last drawing's size, or -1 */
 /* 1: the pixel is at the list's bottom edge (or below it), -1: at its top edge, 0: neither, or the list has nothing more that way */
