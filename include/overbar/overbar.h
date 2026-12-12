@@ -313,6 +313,13 @@ typedef struct ob_game_preset {
 
 /* one short line a row for the Game page, shown under the title while the row is highlighted (NULL: none; static storage, one per option) */
 void ob_game_set_help(const char *const *help);
+/* Pictures of what a row changes, shown in a panel beside the Game page's list while the row is highlighted (vector menu only):
+ * preview(index, before, after) fills both (ARGB, the alpha ignored; the pixels stay the client's until the next call) and
+ * returns 1, or returns 0 for a row without pictures. Asked each time the page is drawn, so keep it cheap (load once, cache).
+ * While any row of the shown page has pictures the list narrows to leave the panel room. NULL: no panel */
+typedef struct ob_game_pic { const uint32_t *px; int w, h, pitch; } ob_game_pic;
+void ob_game_set_preview(int (*preview)(int index, ob_game_pic *before, ob_game_pic *after));
+int ob_game_preview(int index, ob_game_pic *before, ob_game_pic *after);   /* 0 when no preview callback or no pictures */
 /* rows the game greys out: dimmed(index) returns NULL for a live row, else why it has no effect now (shown as the row's help
  * line in place of its own). A greyed row is still listed with its value, but the value does not change from the page
  * (presets still set it). Asked again each time the page is built, so it follows the other rows. NULL: none greyed */

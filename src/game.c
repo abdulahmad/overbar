@@ -456,6 +456,14 @@ void ob_game_session_end(ob_host *h)
 
 static const char *const *game_help;
 void ob_game_set_help(const char *const *help) { game_help = help; }
+static int (*game_preview)(int index, ob_game_pic *before, ob_game_pic *after);
+void ob_game_set_preview(int (*preview)(int index, ob_game_pic *before, ob_game_pic *after)) { game_preview = preview; }
+int ob_game_preview(int index, ob_game_pic *before, ob_game_pic *after)
+{
+    if (!game_preview || index < 0 || !before || !after) return 0;
+    memset(before, 0, sizeof *before); memset(after, 0, sizeof *after);
+    return game_preview(index, before, after) && before->px && after->px && before->w > 0 && before->h > 0 && after->w > 0 && after->h > 0;
+}
 static const char *(*game_dimmed)(int index);
 void ob_game_set_dimmed(const char *(*dimmed)(int index)) { game_dimmed = dimmed; }
 int ob_game_dimmed(int index) { return game_dimmed && index >= 0 && game_dimmed(index) != NULL; }

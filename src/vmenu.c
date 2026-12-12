@@ -12,11 +12,13 @@
 #define ACCENT  0xF2C230u
 #define WARNC   0xFF7A66u
 
-typedef struct { float s, x0, top, rowh, listw, bot; int rows; } geom;
+typedef struct { float s, x0, top, rowh, listw, fullw, bot; int rows; } geom;   /* (fullw: the list's width without a panel) */
 
 static const unsigned char *dim_rows;               /* the greyed rows (ob_vmenu_set_dim), by their place in the list */
 static int dim_n;
 void ob_vmenu_set_dim(const unsigned char *dim, int n) { dim_rows = dim; dim_n = dim ? n : 0; }
+static float panel_w;                                 /* ob_vmenu_set_panel: room at the list's right, in 540-line units */
+void ob_vmenu_set_panel(float width) { panel_w = width > 0 ? width : 0; }
 #define GREY    0x5E5E66u
 static int dimmed(int i) { return i >= 0 && i < dim_n && dim_rows[i]; }
 static int selectable(const mdrt_menu *m, int i) { return i >= 0 && i < m->count && m->items[i].kind != MDRT_ITEM_TEXT; }
@@ -31,9 +33,26 @@ static void geometry(int w, int h, geom *g)
     g->rowh = 30 * g->s;
     g->listw = w - 2 * g->x0;
     if (g->listw > 560 * g->s) g->listw = 560 * g->s;
+    g->fullw = g->listw;
+    if (panel_w > 0 && g->listw > w - 2 * g->x0 - (panel_w + 24) * g->s) {   /* (a panel beside the list: the list gives way, down to 300) */
+        g->listw = w - 2 * g->x0 - (panel_w + 24) * g->s;
+        if (g->listw < 300 * g->s) g->listw = 300 * g->s;
+    }
     g->bot = h - 100 * g->s;                           /* (two lines of a row's description fit between the list and the hints) */
     g->rows = (int)((g->bot - g->top) / g->rowh);
     if (g->rows < 1) g->rows = 1;
+}
+
+void ob_vmenu_panel(int w, int h, float box[4])
+{
+    geom g;
+    geometry(w, h, &g);
+    box[0] = g.x0 + g.listw + 24 * g.s;
+    box[1] = g.top;
+    box[2] = w - box[0] - 16 * g.s;
+    if (box[2] > panel_w * g.s) box[2] = panel_w * g.s;
+    if (box[2] < 0) box[2] = 0;
+    box[3] = g.bot - g.top;
 }
 
 int ob_vmenu_edge(const mdrt_menu *m, int x, int y, int w, int h)
@@ -54,7 +73,7 @@ static void chips(const mdrt_menu *m, int w, int h, const geom *g, float back[4]
     (void)h;
     close[0] = w - 56 * s; close[1] = 20 * s; close[2] = 36 * s; close[3] = 36 * s;
     back[2] = 92 * s; back[3] = 30 * s;
-    back[0] = g->x0 + g->listw - back[2]; back[1] = 140 * s;
+    back[0] = g->x0 + g->fullw - back[2];   /* (where it always is: a panel beside the list leaves it there) */ back[1] = 140 * s;
     *has_back = strcmp(m->title, "Overbar") != 0;
 }
 
