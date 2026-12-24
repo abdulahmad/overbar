@@ -262,7 +262,7 @@ int ob_plat_open(const ob_plat_hooks *hooks, ob_host *h)
         if (!P.win) return 0;
         goto window_ready;
     }
-    if (P.win && gpu) P.gpu = gpu_open(rflags);
+    P.gpu = P.win && gpu && gpu_open(rflags);
     if (P.win && !P.ren) P.ren = SDL_CreateRenderer(P.win, -1, rflags);
     if (!P.ren && P.win) {
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d");
