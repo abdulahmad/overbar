@@ -173,11 +173,32 @@ the mouse (read the lane's instead while paused), when its pause menu opens and 
 
 Every port draws its picture from one plan, `ob_render_plan_get` (src/render.c): the look and the picture's class give the integer
 prescale, the filter and the CRT or MiSTer look for a frame at the size it is shown. Two renderers draw that plan with the same maths:
-`ob_gl_render` (the GL shader, desktop PC ports) and `ob_render_cpu` (software, the SDL_Renderer hosts: Genesis, SNES, handhelds, and a
-PC port whose GL fails). `tests/test_overbar.c` checks the software one against a float copy of the shader. Sharp is the whole-number
+the GL shader (`ob_gl_render` where a port has its own GL window, `ob_gl_paint` where the platform layer presents) and `ob_render_cpu`
+(software: handhelds, macOS, and a PC whose GL fails). `tests/test_overbar.c` checks the software one against a float copy of the shader. Sharp is the whole-number
 prescale with nearest neighbour, then bicubic to the view; the prescale is capped at the multiple that fits the view on each axis, so it
 never shrinks (which is what makes pixels uneven). Lo-res defaults to 3x, 2x on a handheld. Ports keep no scaling or look maths of
 their own; they pass the `ob_look` and draw.
+
+### Who draws it: the graphics chip, without being asked (2026-12-24)
+
+`ob_plat_open` makes SDL's OpenGL renderer on Windows and Linux desktops and draws the picture with the shader inside it. The port, the
+overlay, the banner and the setup screens keep drawing with SDL_Renderer calls in the same frame. A port turns nothing on. When there is no
+OpenGL 2, or only one the processor draws, the layer takes SDL's usual renderer and `ob_render_cpu`. `OVERBAR_GPU=0` and `1` force either.
+
+Why: at 1440x1080 the software looks take 8 to 20 ms of processor time a picture. A plugged-in PC hides that on its cores; a laptop on
+battery may not have it to spare.
+
+### One picture from the game, then one from Overbar
+
+A frame has two steps, and no third:
+
+1. **The game's picture**, at the game's own size, made once. A mod, a new layer or an effect draws into it, at its depth, while it is
+   made. It is never drawn over the finished picture, and nothing draws the game's screen a second time to find out what is where. If a
+   layer needs to know, the port's renderer keeps that as it draws (NHL 94: `vdpstack`, which replaced 25 to 30 redraws a picture).
+2. **Overbar's**: the look and the scaling, then only what belongs to the window (menu, stats, chat, setup screens).
+
+The pixel filters (Scale2x, MMPX, xBR) are part of step 2 (`src/pixel.c`). A look the menu lists must be drawn by both renderers:
+`test_every_look_draws` fails for a row that draws nothing of its own, and `make test-gpu` compares the two renderers look by look.
 
 ## Rules
 

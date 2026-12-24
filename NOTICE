@@ -26,5 +26,9 @@ PolyForm Noncommercial terms:
    hzwer, its ncnn conversion Copyright (c) 2020 nihui. Unchanged data files
    read at run time; both license texts travel with them (third_party/rife/).
 
+4. The MMPX pixel filter in src/pixel.c (mmpx_rows) follows the reference code of
+   "MMPX Style-Preserving Pixel Art Magnification" (JCGT 2021), MIT License,
+   Copyright (c) 2020 Morgan McGuire and Mara Gagiu. Full text: licenses/MIT-MMPX.txt.
+
 Other notices: see licenses/ (Nuked-OPN2 LGPL-2.1, ymfm BSD-3, shipped shaders).
 The soft CRT look is after Timothy Lottes' CRT shader (idea only, no code copied).

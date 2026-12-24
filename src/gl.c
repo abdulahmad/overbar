@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * Copyright (c) 2026 abdulahmad
  *
- * Taken from the NHL 95 / 96 / 94 PC ports (one copy now). Built when HAVE_GL is defined (the Windows PC ports); empty otherwise.
+ * Taken from the NHL 95 / 96 / 94 PC ports (one copy now). In every SDL client build (OB_SDL_BASE); empty without SDL. A port that makes its
+ * own GL context uses ob_gl_init and ob_gl_render; the platform layer (plat.c) draws every other port's picture with ob_gl_attach and
+ * ob_gl_paint, inside SDL's own OpenGL renderer.
  *
  * The OpenGL presentation path: the game's frame as a texture, drawn by a fragment shader that scales it with a cubic (Catmull-Rom)
  * filter. For the 320x200 screens the shader first takes the image as if it had been enlarged 3x with nearest-neighbour (so every
  * pixel stays a crisp block) and filters that, which is "sharp" scaling to any window size; the 640x480 screens are filtered directly.
  * ob_gl_filter ("nearest", "linear" or "cubic", default cubic; the port reads it from its settings or environment) picks the filter. OpenGL 2.0 is enough (compatibility profile). If anything here
  * fails, the port falls back to SDL's renderer. */
-#ifdef HAVE_GL
+#if defined(OB_SDL_BASE) || defined(OVERBAR_SDL) || defined(HAVE_GL)
 #include "overbar/gl.h"
 #include "overbar/overbar.h"
 #include "look_tables.h"
@@ -19,6 +21,40 @@
 #include <SDL.h>
 #include <SDL_opengl.h>
 #include <SDL_opengl_glext.h>
+
+/* Everything is loaded at run time, the OpenGL 1.1 calls too, so a port links no OpenGL library and this file is in every SDL build. */
+#define GL1(X) \
+    X(Begin) X(BindTexture) X(BlendFunc) X(Clear) X(ClearColor) X(Color4f) X(Disable) \
+    X(Enable) X(End) X(GenTextures) X(PixelStorei) X(ReadBuffer) X(ReadPixels) X(TexCoord2f) \
+    X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Vertex2f) X(Viewport) X(GetIntegerv) X(GetString) \
+    X(PushAttrib) X(PopAttrib) X(PushClientAttrib) X(PopClientAttrib)
+#define DECLARE(name) static __typeof__(&gl##name) q_gl##name;
+GL1(DECLARE)
+#define glBegin q_glBegin
+#define glBindTexture q_glBindTexture
+#define glBlendFunc q_glBlendFunc
+#define glClear q_glClear
+#define glClearColor q_glClearColor
+#define glColor4f q_glColor4f
+#define glDisable q_glDisable
+#define glEnable q_glEnable
+#define glEnd q_glEnd
+#define glGenTextures q_glGenTextures
+#define glPixelStorei q_glPixelStorei
+#define glReadBuffer q_glReadBuffer
+#define glReadPixels q_glReadPixels
+#define glTexCoord2f q_glTexCoord2f
+#define glTexImage2D q_glTexImage2D
+#define glTexParameteri q_glTexParameteri
+#define glTexSubImage2D q_glTexSubImage2D
+#define glVertex2f q_glVertex2f
+#define glViewport q_glViewport
+#define glGetIntegerv q_glGetIntegerv
+#define glGetString q_glGetString
+#define glPushAttrib q_glPushAttrib
+#define glPopAttrib q_glPopAttrib
+#define glPushClientAttrib q_glPushClientAttrib
+#define glPopClientAttrib q_glPopClientAttrib
 
 static PFNGLCREATESHADERPROC p_glCreateShader;
 static PFNGLSHADERSOURCEPROC p_glShaderSource;
@@ -200,14 +236,14 @@ static GLuint compile(GLenum type, const char *src)
     return s;
 }
 
-/* a context for the window (created with SDL_WINDOW_OPENGL), the shader and the texture; 0 if something is missing */
-int ob_gl_init(SDL_Window *win)
+/* the shader and the texture in the context that is current; 0 if something is missing */
+static int setup(void)
 {
     GLuint vs, fs;
     GLint ok = 0;
     const char *f = ob_gl_filter;
-    ctx = SDL_GL_CreateContext(win);
-    if (!ctx) return 0;
+#define LOAD1(name) if (!(q_gl##name = (__typeof__(q_gl##name))SDL_GL_GetProcAddress("gl" #name))) return 0;
+    GL1(LOAD1)
     LOAD(glCreateShader); LOAD(glShaderSource); LOAD(glCompileShader); LOAD(glGetShaderiv); LOAD(glGetShaderInfoLog);
     LOAD(glCreateProgram); LOAD(glAttachShader); LOAD(glLinkProgram); LOAD(glGetProgramiv); LOAD(glUseProgram);
     LOAD(glGetUniformLocation); LOAD(glUniform1i); LOAD(glUniform1f); LOAD(glUniform2f); LOAD(glActiveTexture);
@@ -241,11 +277,42 @@ int ob_gl_init(SDL_Window *win)
     u_maskscale = p_glGetUniformLocation(prog, "maskscale");
     u_period = p_glGetUniformLocation(prog, "period");
     glGenTextures(1, &tex);
-    SDL_GL_SetSwapInterval(1);
+    tex_w = tex_h = 0;
     if (f && !strcmp(f, "nearest")) filter_mode = 0;
     else if (f && !strcmp(f, "linear")) filter_mode = 1;
-    ob_render_set_filter(f);
+    if (f) ob_render_set_filter(f);
     return 1;
+}
+
+/* a context for the window (created with SDL_WINDOW_OPENGL), the shader and the texture; 0 if something is missing */
+int ob_gl_init(SDL_Window *win)
+{
+    ctx = SDL_GL_CreateContext(win);
+    if (!ctx || !setup()) return 0;
+    SDL_GL_SetSwapInterval(1);
+    return 1;
+}
+
+/* OpenGL drawn by the processor (no graphics driver): slower than ob_render_cpu */
+static int software_gl(void)
+{
+    static const char *const names[] = { "GDI Generic", "llvmpipe", "softpipe", "SwiftShader", "Software Rasterizer" };
+    const char *r = (const char *)glGetString(GL_RENDERER);
+    size_t i;
+    for (i = 0; r && i < sizeof names / sizeof names[0]; i++) if (strstr(r, names[i])) return 1;
+    return !r;
+}
+
+int ob_gl_attach(int any)
+{
+    GLint was = 0;
+    int ok;
+    if (!SDL_GL_GetCurrentContext() || !setup()) return 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &was);
+    ok = any || !software_gl();
+    p_glUseProgram((GLuint)was);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return ok;
 }
 
 
@@ -365,14 +432,9 @@ static void layer_draw(int dw, int dh)
     layer_px = NULL;
 }
 
-/* draw the frame (w x h ARGB pixels) into the part of the window given in drawable pixels */
-void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
+/* the frame (w x h ARGB pixels; NULL: the one drawn last) through the shader, into the part of the target given in drawable pixels */
+static void picture(const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
 {
-    int dw, dh;
-    if (tgt_w > 0) { dw = tgt_w; dh = tgt_h; } else SDL_GL_GetDrawableSize(win, &dw, &dh);
-    glViewport(0, 0, dw, dh);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
     glViewport(vx, vy, vw, vh);
     glBindTexture(GL_TEXTURE_2D, tex);
     if (w != tex_w || h != tex_h) {
@@ -383,7 +445,7 @@ void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
         tex_w = w; tex_h = h;
     }
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, 0x80E1, GL_UNSIGNED_BYTE, argb);
+    if (argb) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, 0x80E1, GL_UNSIGNED_BYTE, argb);
     p_glUseProgram(prog);
     p_glUniform1i(u_tex, 0);
     p_glUniform2f(u_size, (float)w, (float)h);
@@ -417,6 +479,17 @@ void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int
     glTexCoord2f(0, 0); glVertex2f(-1, 1);
     glEnd();
     p_glUseProgram(0);
+}
+
+/* draw the frame into the part of the window given in drawable pixels, the layer and the stats over it, and flip */
+void ob_gl_draw(SDL_Window *win, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
+{
+    int dw, dh;
+    if (tgt_w > 0) { dw = tgt_w; dh = tgt_h; } else SDL_GL_GetDrawableSize(win, &dw, &dh);
+    glViewport(0, 0, dw, dh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    picture(argb, w, h, vx, vy, vw, vh);
     layer_draw(dw, dh);
     osd_draw(dw, dh);
     {                                           /* OVERBAR_SHOT=file.ppm and OVERBAR_SHOT_AT=seconds: save what the window shows (a test aid) */
@@ -502,9 +575,8 @@ void ob_gl_set_target(int w, int h) { tgt_w = w; tgt_h = h; }
 
 void ob_gl_set_vsync(int on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
 
-/* The one path: the look's plan (ob_render_plan_get, the same one the software renderer draws) for a frame shown at vw x vh drawable pixels,
- * the MiSTer tables of the look's files, then the draw. vx, vy is the view's bottom left corner in drawable pixels. */
-void ob_gl_render(SDL_Window *win, const ob_look *look, ob_class cls, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
+/* the look's plan and its MiSTer tables, for a frame of w x h shown at vw x vh */
+static void look_set(const ob_look *look, ob_class cls, int w, int h, int vw, int vh)
 {
     static char up_sig[4][192];
     static int up_ok, up_mask = -1;
@@ -541,8 +613,44 @@ void ob_gl_render(SDL_Window *win, const ob_look *look, ob_class cls, const uint
             if (mt.masks[i].res <= vh && mt.masks[i].res >= mt.masks[best].res) best = i;
         if (best != up_mask) { ob_gl_mister_mask(mt.masks[best].rgb, mt.masks[best].w, mt.masks[best].h); up_mask = best; }
     } else up_ok = 0;                            /* a port's own ob_gl_mister_tables may have replaced them */
-    if (look && look->blend) argb = ob_blend(look->blend, argb, w, h, w);
+}
+
+/* the frame as the shader takes it: Blend, then the pixel filter */
+static const uint32_t *prepare(const ob_look *look, const uint32_t *argb, int *w, int *h)
+{
+    int pitch = *w;
+    if (look && look->blend) argb = ob_blend(look->blend, argb, *w, *h, *w);
+    return look ? ob_pixel_filter(look->mode, argb, w, h, &pitch) : argb;
+}
+
+/* The one path: the look's plan (ob_render_plan_get, the same one the software renderer draws) for a frame shown at vw x vh drawable pixels,
+ * the MiSTer tables of the look's files, then the draw. vx, vy is the view's bottom left corner in drawable pixels. */
+void ob_gl_render(SDL_Window *win, const ob_look *look, ob_class cls, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
+{
+    argb = prepare(look, argb, &w, &h);
+    look_set(look, cls, w, h, vw, vh);
     ob_gl_draw(win, argb, w, h, vx, vy, vw, vh);
+}
+
+void ob_gl_paint(const ob_look *look, ob_class cls, const uint32_t *argb, int w, int h, int vx, int vy, int vw, int vh)
+{
+    GLint prog_was = 0;
+    if (argb) argb = prepare(look, argb, &w, &h);
+    else { w = tex_w; h = tex_h; }
+    if (w < 1 || h < 1) return;
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prog_was);
+    p_glActiveTexture(0x84C0);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    look_set(look, cls, w, h, vw, vh);
+    picture(argb, w, h, vx, vy, vw, vh);
+    p_glUseProgram((GLuint)prog_was);
+    glPopClientAttrib();
+    glPopAttrib();
 }
 
 void ob_gl_quit(void)
@@ -551,6 +659,6 @@ void ob_gl_quit(void)
     ctx = 0;
 }
 
-#endif /* HAVE_GL */
+#endif /* OB_SDL_BASE */
 
 typedef int ob_gl_unit_not_empty;

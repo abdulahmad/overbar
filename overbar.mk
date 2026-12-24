@@ -17,7 +17,7 @@
 # The frame generation model (third_party/rife, MIT) likewise: $(call overbar_copy_rife,DIR) copies it to DIR/rife-v4.6.
 
 OVERBAR_DIR          ?= $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
-OVERBAR_LIB_NAMES    := scaler render host present menu look overlay filemenu bar_win net plat plat_pads osk gl sides sides_icons chat room lane save fsdir files vdrive season season_ui serial game console vfont vfont_data vmenu sfx screen r3d r3gl box cdimage postfx framegen grade
+OVERBAR_LIB_NAMES    := scaler render host present menu look pixel overlay filemenu bar_win net plat plat_pads osk gl sides sides_icons chat room lane save fsdir files vdrive season season_ui serial game console vfont vfont_data vmenu sfx screen r3d r3gl box cdimage postfx framegen grade
 # macOS: the Cocoa menu bar is Objective-C: compile $(OVERBAR_MAC_SRCS) with -fobjc-arc and link $(OVERBAR_MAC_LIBS)
 ifeq ($(shell uname -s),Darwin)
 OVERBAR_MAC_SRCS     := $(OVERBAR_DIR)/src/bar_mac.m

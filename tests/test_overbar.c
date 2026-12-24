@@ -1293,6 +1293,57 @@ static void test_blend(void)
     CHECK(ob_items_contain(items, n, OB_ID_BLEND));
 }
 
+/* what the Scaling menu offers is drawn: every Scale Mode and pixel size gives a picture of its own, with no help from the port (Scale2x,
+ * MMPX and xBR were rows that drew plain Sharp until 2026-12) */
+static void test_every_look_draws(void)
+{
+    static uint32_t src[64 * 48], small[25];
+    static uint32_t hash[OB_MODE_COUNT];
+    ob_host h;
+    uint32_t *px = NULL;
+    const uint32_t *o;
+    int m, k, x, y, w, ht, p;
+    for (y = 0; y < 48; y++) for (x = 0; x < 64; x++)      /* slopes of several angles on two grounds */
+        src[y * 64 + x] = x + y < 40 ? 0xFF203060u : 2 * x - y > 50 ? 0xFFE0C020u : x + 3 * y > 130 ? 0xFFFFFFFFu : 0xFF902020u;
+    ob_host_init(&h, OB_PORT_GENERIC, OB_PROFILE_DESKTOP);
+    for (m = 0; m < OB_MODE_COUNT; m++) {
+        if (m == OB_MODE_RETROARCH) continue;
+        h.lores.mode = (ob_scale_mode)m;
+        CHECK(ob_render_cpu(&h.lores, OB_CLASS_LORES, src, 64, 48, 64, 640, 480, &px, &w, &ht) && w == 640 && ht == 480);
+        hash[m] = 2166136261u;
+        for (k = 0; k < w * ht; k++) hash[m] = (hash[m] ^ px[k]) * 16777619u;
+        for (k = 0; k < m; k++) if (k != OB_MODE_RETROARCH) CHECK(hash[k] != hash[m]);
+    }
+    /* sizes; a flat picture stays flat; other modes give the source itself */
+    for (k = 0; k < 25; k++) small[k] = 0xFF123456u;
+    for (m = OB_MODE_SCALE2X; m < OB_MODE_COUNT; m++) {
+        int n = m == OB_MODE_SCALE3X || m == OB_MODE_XBR3X ? 3 : m == OB_MODE_SCALE4X || m == OB_MODE_MMPX4X || m == OB_MODE_XBR4X ? 4 : 2, bad = 0;
+        w = 5; ht = 5; p = 5;
+        o = ob_pixel_filter((ob_scale_mode)m, small, &w, &ht, &p);
+        CHECK(w == 5 * n && ht == 5 * n && p == w);
+        for (k = 0; k < w * ht; k++) bad += o[k] != 0xFF123456u;
+        CHECK(!bad);
+    }
+    w = 5; ht = 5; p = 5;
+    CHECK(ob_pixel_filter(OB_MODE_SHARP, small, &w, &ht, &p) == small && w == 5);
+    /* a white corner on black: Scale2x's stair; xBR the same from all four sides */
+    for (k = 0; k < 25; k++) small[k] = k % 5 + k / 5 >= 4 ? 0xFFFFFFFFu : 0xFF000000u;
+    o = ob_pixel_filter(OB_MODE_SCALE2X, small, &w, &ht, &p);
+    CHECK(o[3 * 10 + 3] == 0xFF000000u && o[5 * 10 + 3] == 0xFFFFFFFFu && o[4 * 10 + 4] == 0xFF000000u);
+    {
+        uint32_t turned[25], first[400];
+        int bad = 0;
+        for (y = 0; y < 5; y++) for (x = 0; x < 5; x++) turned[y * 5 + x] = small[(4 - x) * 5 + y];
+        w = ht = p = 5;
+        memcpy(first, ob_pixel_filter(OB_MODE_XBR4X, small, &w, &ht, &p), sizeof first);
+        w = ht = p = 5;
+        o = ob_pixel_filter(OB_MODE_XBR4X, turned, &w, &ht, &p);
+        for (y = 0; y < 20; y++) for (x = 0; x < 20; x++) bad += o[y * 20 + x] != first[(19 - x) * 20 + y];
+        CHECK(!bad);
+    }
+    ob_host_free(&h);
+}
+
 static void test_repeat(void)
 {
     ob_repeat r;
@@ -1342,6 +1393,7 @@ int main(void)
     test_vmenu_and_sfx();
     test_autoscroll();
     test_overlay_keeps_scroll();
+    test_every_look_draws();
     test_repeat();
     test_blend();
     if (fails) {

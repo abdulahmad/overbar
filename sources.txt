@@ -4,6 +4,7 @@ src/host.c
 src/present.c
 src/menu.c
 src/look.c
+src/pixel.c
 src/overlay.c
 src/filemenu.c
 src/bar_win.c

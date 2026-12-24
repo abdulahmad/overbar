@@ -14,6 +14,7 @@
 #include "overbar/screen.h"
 
 #ifdef OVERBAR_SDL
+#include "overbar/gl.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ static struct {
     SDL_Window *win;
     SDL_Renderer *ren;
     SDL_Texture *tex, *over_tex, *fps_tex, *look_tex;
+    int gpu;                       /* the picture is drawn by the shader (gl.c) inside SDL's OpenGL renderer; 0: by the processor (look.c) */
     int look_w, look_h, cur_w, cur_h;
     SDL_GameController *ctrl[OB_PLAT_SLOTS];
     int stick_dir[OB_PLAT_SLOTS];
@@ -203,6 +205,42 @@ float ob_plat_dpi_scale(int display)
 #endif
 }
 
+/* The graphics chip draws the picture wherever there is a desktop OpenGL (Windows, Linux): drawing a look at a window's size takes the
+ * processor 10 to 20 ms of work a picture, more than most of these games take themselves, which a laptop on battery does not have.
+ * Everything else the layer and the port draw stays SDL_Renderer calls in the same frame, over it. OVERBAR_GPU=0 turns it off, 1 takes
+ * any OpenGL (also one the processor draws, for tests); a renderer named in SDL_RENDER_DRIVER is kept. */
+static int gpu_wanted(const ob_host *h)
+{
+#ifdef __APPLE__
+    (void)h;
+    return 0;
+#else
+    const char *e = getenv("OVERBAR_GPU"), *named = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
+    if (h->profile == OB_PROFILE_HANDHELD || (e && !strcmp(e, "0"))) return 0;
+    if (named && *named && strcmp(named, "opengl")) return 0;
+    /* tried on a window never shown: one that had OpenGL on it cannot be handed to Direct3D afterwards */
+    SDL_Window *w = SDL_CreateWindow("overbar", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_SKIP_TASKBAR);
+    SDL_GLContext c = w ? SDL_GL_CreateContext(w) : NULL;
+    int ok = c && ob_gl_attach(e && !strcmp(e, "1"));
+    if (c) SDL_GL_DeleteContext(c);
+    if (w) SDL_DestroyWindow(w);
+    return ok;
+#endif
+}
+
+static int gpu_open(Uint32 rflags)
+{
+    SDL_RendererInfo info;
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+    P.ren = SDL_CreateRenderer(P.win, -1, rflags);
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "");
+    if (!P.ren) return 0;
+    if (SDL_GetRendererInfo(P.ren, &info) == 0 && info.name && !strcmp(info.name, "opengl") && ob_gl_attach(1)) return 1;
+    SDL_DestroyRenderer(P.ren);                             /* (the try before said it would work) */
+    P.ren = NULL;
+    return 0;
+}
+
 int ob_plat_open(const ob_plat_hooks *hooks, ob_host *h)
 {
     Uint32 wflags = SDL_WINDOW_RESIZABLE, rflags = SDL_RENDERER_ACCELERATED;
@@ -216,13 +254,16 @@ int ob_plat_open(const ob_plat_hooks *hooks, ob_host *h)
         if (h->vsync) rflags |= SDL_RENDERER_PRESENTVSYNC, P.vsync0 = 1;
     }
     if (hooks->gl) wflags |= SDL_WINDOW_OPENGL;
+    int gpu = !hooks->window_only && gpu_wanted(h);
+    if (gpu) wflags |= SDL_WINDOW_OPENGL;                   /* (or SDL makes the window again for its renderer) */
     P.win = SDL_CreateWindow(hooks->title ? hooks->title : "Overbar", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              hooks->win_w > 0 ? hooks->win_w : 960, hooks->win_h > 0 ? hooks->win_h : 720, wflags);
     if (hooks->window_only) {                              /* the port makes its own renderer or GL context on the window and draws it */
         if (!P.win) return 0;
         goto window_ready;
     }
-    P.ren = P.win ? SDL_CreateRenderer(P.win, -1, rflags) : NULL;
+    P.gpu = P.win && gpu && gpu_open(rflags);
+    if (P.win && !P.ren) P.ren = SDL_CreateRenderer(P.win, -1, rflags);
     if (!P.ren && P.win) {
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d");
         P.ren = SDL_CreateRenderer(P.win, -1, SDL_RENDERER_ACCELERATED);
@@ -233,7 +274,7 @@ int ob_plat_open(const ob_plat_hooks *hooks, ob_host *h)
     }
     if (P.ren && SDL_GetRendererInfo(P.ren, &rinfo) == 0 && rinfo.name) {
         int gles = strstr(rinfo.name, "opengles") || strstr(rinfo.name, "gles");
-        ob_host_set_present(h, gles, 0);
+        ob_host_set_present(h, gles, P.gpu);
     }
     if (P.ren) {
         P.tex = SDL_CreateTexture(P.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, hooks->src_w, hooks->src_h);
@@ -1445,6 +1486,15 @@ void ob_plat_present(void)
     int us = (int)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
     if (us > P.pres_us) P.pres_us = us;
 }
+/* the picture on the graphics chip: the same plan as ob_render_cpu's, between SDL's own drawing (px NULL: the last one again) */
+static void gpu_draw(const uint32_t *px, int w, int h, const SDL_Rect *dst)
+{
+    int ow = 0, oh = 0;
+    SDL_GetRendererOutputSize(P.ren, &ow, &oh);
+    SDL_RenderFlush(P.ren);
+    ob_gl_paint(&P.host->lores, P.hk.cls, px, w, h, dst->x, oh - dst->y - dst->h, dst->w, dst->h);
+}
+
 static void present_frame(void)
 {
     int ww, wh, sw = P.hk.src_w, sh = P.hk.src_h;
@@ -1491,8 +1541,12 @@ static void present_frame(void)
         static long seen_cap;
         static int seen_w, seen_h, seen_dw, seen_dh, seen_cls, seen_ok;
         static ob_look seen_look;
-        int same = seen_ok && look_cached && P.look_tex && sw == seen_w && sh == seen_h && dst.w == seen_dw && dst.h == seen_dh && (int)P.hk.cls == seen_cls
+        int same = seen_ok && look_cached && (P.gpu || P.look_tex) && sw == seen_w && sh == seen_h && dst.w == seen_dw && dst.h == seen_dh && (int)P.hk.cls == seen_cls
                    && !memcmp(&seen_look, &P.host->lores, sizeof seen_look) && !memcmp(seen, picture, (size_t)sw * sh * 4);
+        if (same && P.gpu) {
+            gpu_draw(NULL, sw, sh, &dst);
+            goto over;
+        }
         if (same) {
             SDL_RenderCopy(P.ren, P.look_tex, NULL, &dst);
             goto over;
@@ -1523,6 +1577,11 @@ static void present_frame(void)
             pix = ntsc_px;
             picture = ntsc_px;
         }
+    }
+    if (P.gpu) {
+        gpu_draw(picture, sw, sh, &dst);
+        look_cached = 1;
+        goto over;
     }
     {   /* the one rendering path (ob_render_plan_get): every look, Sharp included, drawn at the picture's size in window pixels */
         uint32_t *px = NULL;

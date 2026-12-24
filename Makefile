@@ -14,7 +14,7 @@ LIB_OBJS = \
 	src/host.o \
 	src/present.o \
 	src/menu.o \
-	src/look.o \
+	src/look.o src/pixel.o \
 	src/overlay.o \
 	src/filemenu.o src/bar_win.o \
 	src/net.o \
@@ -36,7 +36,7 @@ CFLAGS += -DOVERBAR_SDL $(shell pkg-config --cflags sdl2)
 LIB_OBJS += src/present_sdl.o
 endif
 
-.PHONY: all test check clean shots test-plat
+.PHONY: all test check clean shots test-plat test-gpu
 
 # Winsock, for online play (src/net.c)
 ifeq ($(OS),Windows_NT)
@@ -91,6 +91,12 @@ test-plat: tests/test_plat
 
 tests/test_plat: tests/test_plat.c liboverbar.a
 	$(CC) $(CFLAGS) -DOB_SDL_BASE -o $@ tests/test_plat.c liboverbar.a -lm $(NETLIBS) $(shell pkg-config --libs sdl2)
+
+# the platform layer's picture drawn by the graphics chip and by the processor, compared look by look. Needs a display and an OpenGL
+# (xvfb-run make test-gpu)
+test-gpu:
+	$(CC) -O2 -Wall -Wextra $(WERROR) -Iinclude -DOB_SDL_BASE $(shell pkg-config --cflags sdl2) -o tests/test_gpu tests/test_gpu.c $(shell cat sources.txt) -lm $(NETLIBS) $(shell pkg-config --libs sdl2)
+	./tests/test_gpu
 
 # every source with the strictest port's flags (NHL94Genesis-C-Port's) in the SDL client build,
 # warnings as errors. CC=i686-w64-mingw32-gcc (and so on) checks a cross compiler; tests/check.sh
