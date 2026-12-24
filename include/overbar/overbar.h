@@ -510,7 +510,7 @@ int ob_look_render(const ob_look *look, const uint32_t *src, int sw, int sh, int
                    int out_w, int out_h, uint32_t **dst, int *dw, int *dh);
 int ob_look_renders(const ob_look *look);
 /* ---- the one rendering path (src/render.c) ----------------------------
- * What a look means for one frame of sw x sh shown at view_w x view_h. The OpenGL shader (gl.h: ob_gl_render) and the software renderer
+ * What a look means for one frame of sw x sh shown at view_w x view_h. The OpenGL shader (gl.h: ob_gl_render, ob_gl_paint) and the software renderer
  * (ob_render_cpu) both draw from it, so every port shows a look the same way. Sharp is an integer prescale with nearest neighbour, then a
  * bicubic resize to the view; the prescale is capped at the whole multiple that fits the view on each axis, so it never shrinks. */
 enum { OB_FILTER_NEAREST = 0, OB_FILTER_LINEAR, OB_FILTER_CUBIC };
@@ -535,6 +535,9 @@ int ob_render_filter(void);
  * each neighbour across. From PulseMan's mdrt_look_blend. The result is the source again when mode is 0, else a buffer of its own
  * (pitch w) that the next call reuses. */
 const uint32_t *ob_blend(int mode, const uint32_t *src, int w, int h, int pitch);
+/* Scale2x, MMPX and xBR (src/pixel.c): the picture enlarged by the mode's filter, in a buffer of its own that the next call reuses; w, h and
+ * pitch become the new picture's. Any other mode: src itself. The renderers call it (after Blend), so a port only passes the look. */
+const uint32_t *ob_pixel_filter(ob_scale_mode mode, const uint32_t *src, int *w, int *h, int *pitch);
 int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw, int sh, int spitch,
                   int out_w, int out_h, uint32_t **dst, int *dw, int *dh);
 

@@ -19,3 +19,4 @@ tools/shots.exe
 /test_cdimage_out/
 tests/test_framegen
 /tests/test_plat
+/tests/test_gpu

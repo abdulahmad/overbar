@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * Copyright (c) 2026 abdulahmad
  *
- * The CRT looks and the MiSTer filters in software, for the hosts that draw with SDL_Renderer
- * (Genesis, SNES). It is the NHL95PC sdl2-port fragment shader (port/video_gl.c) worked out on
+ * The CRT looks and the MiSTer filters in software, for the hosts without a usable OpenGL
+ * (handhelds, macOS). It is the NHL95PC sdl2-port fragment shader (port/video_gl.c) worked out on
  * the CPU for every pixel of the picture as the window shows it:
  *
  *   CRT light, medium, strong   sharp columns (cubic over a 3x nearest grid), a Gaussian
@@ -19,6 +19,7 @@
  */
 #include "overbar/overbar.h"
 #include "look_tables.h"
+#include "rows.h"
 
 #include <math.h>
 #ifdef OB_SDL_BASE
@@ -332,15 +333,11 @@ static void vrows(const job *j, int oy0, int oy1)
 #define MAX_THREADS 8
 static int o_nthreads = -1;
 static SDL_sem *o_go[MAX_THREADS], *o_done;
-static const job *o_job;
-static int o_phase;
+static void (*o_fn)(void *ctx, int from, int to);
+static void *o_ctx;
+static int o_nrows;
 
-static void band(int which, int n)
-{
-    const job *j = o_job;
-    if (o_phase == 0) hrows(j, j->sh * which / n, j->sh * (which + 1) / n);
-    else vrows(j, j->oh * which / n, j->oh * (which + 1) / n);
-}
+static void band(int which, int n) { o_fn(o_ctx, (int)((long)o_nrows * which / n), (int)((long)o_nrows * (which + 1) / n)); }
 
 static int worker(void *arg)
 {
@@ -369,23 +366,23 @@ static void threads_start(void)
     }
 }
 
-static void run(const job *j, int phase)
+void ob_rows(void (*fn)(void *ctx, int from, int to), void *ctx, int rows)
 {
     int i;
     if (o_nthreads < 0) threads_start();
-    o_job = j;
-    o_phase = phase;
+    o_fn = fn;
+    o_ctx = ctx;
+    o_nrows = rows;
     for (i = 1; i < o_nthreads; i++) SDL_SemPost(o_go[i]);
     band(0, o_nthreads);
     for (i = 1; i < o_nthreads; i++) SDL_SemWait(o_done);
 }
 #else
-static void run(const job *j, int phase)
-{
-    if (phase == 0) hrows(j, 0, j->sh);
-    else vrows(j, 0, j->oh);
-}
+void ob_rows(void (*fn)(void *ctx, int from, int to), void *ctx, int rows) { fn(ctx, 0, rows); }
 #endif
+
+static void h_band(void *ctx, int from, int to) { hrows((const job *)ctx, from, to); }
+static void v_band(void *ctx, int from, int to) { vrows((const job *)ctx, from, to); }
 
 /* ---- Blend (PulseMan's mdrt_look_blend, 1nputs) ---- */
 static uint32_t mix2(uint32_t a, uint32_t b) { return 0xFF000000u | (((a & 0xFEFEFEu) + (b & 0xFEFEFEu)) >> 1); }
@@ -429,6 +426,7 @@ int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw
     if (!src || sw < 1 || sh < 1 || out_w < 1 || out_h < 1) return 0;
     if (spitch < sw) spitch = sw;
     if (look && look->blend) { src = ob_blend(look->blend, src, sw, sh, spitch); spitch = sw; }
+    if (look) src = ob_pixel_filter(look->mode, src, &sw, &sh, &spitch);
     while ((long)(ow = out_w / d) * (oh = out_h / d) > MAX_PX) d++;
     if (ow < 1 || oh < 1) return 0;
     ob_render_plan_get(look, cls, sw, sh, ow, oh, &plan);
@@ -476,8 +474,8 @@ int ob_render_cpu(const ob_look *look, ob_class cls, const uint32_t *src, int sw
         for (i = 0; i <= 2 * ONE; i++) o_pow_lut[i] = (int)(powf(i > ONE ? 1.f : i / (float)ONE, 1.f / g) * 4096.f + 0.5f);
         o_pow_for = look->c_gamma;
     }
-    run(&j, 0);
-    run(&j, 1);
+    ob_rows(h_band, &j, j.sh);
+    ob_rows(v_band, &j, j.oh);
     *dst = o_px;
     *dw = ow;
     *dh = oh;

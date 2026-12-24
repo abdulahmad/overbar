@@ -74,7 +74,7 @@ void ob_render_plan_get(const ob_look *look, ob_class cls, int sw, int sh, int v
         p->style = OB_STYLE_MISTER;
     } else {                                                /* Sharp (and the modes a host draws as Sharp) */
         p->style = OB_STYLE_SHARP;
-        want = look ? ob_sharp_mul(look->sharp) : (lores ? 3 : 1);
+        want = look && ob_mode_is_pixel(look->mode) ? 1 : look ? ob_sharp_mul(look->sharp) : (lores ? 3 : 1);   /* (a pixel filter's picture is enlarged already) */
     }
     p->pre_x = ob_render_prescale(want, sw, view_w);
     p->pre_y = ob_render_prescale(want, sh, view_h);

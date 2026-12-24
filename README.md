@@ -76,7 +76,7 @@ Pick a **Scale Mode** in the **Scaling** menu. Only that mode's own options are 
 | **CRT Monitor** | Light, medium or strong scanlines; a soft Lottes-style beam; soft with an aperture grille; or your own mix |
 | **MiSTer** | The MiSTer FPGA scaler's filter files: Presets, horizontal and vertical filters, gamma and shadow masks, browsed by folder |
 | **CRT TV colors** (a setting, with any of the above) | The console's RGB mapped the way an NTSC TV showed it (gamma 2.4, SMPTE-C phosphors), so the colors look as they did on a TV instead of raw on an RGB monitor. Off by default |
-| **Scale2x, Scale3x, MMPX, xBR** | Pixel-art smoothing filters, where the port has them |
+| **Scale2x, Scale3x, MMPX, xBR** | Pixel-art smoothing filters, 2x to 4x |
 
 | Sharp | CRT medium | CRT soft |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ Pick a **Scale Mode** in the **Scaling** menu. Only that mode's own options are 
 | **CRT soft + aperture grille** | **CRT custom** | **MiSTer + shadow mask** |
 | ![CRT soft with aperture grille](docs/images/look-crt-grille.png) | ![CRT custom](docs/images/look-crt-custom.png) | ![MiSTer with a shadow mask](docs/images/look-mister.png) |
 
-Each look is drawn at your window's own size, so the scanlines and masks land on whole screen pixels. With a GPU the looks run as shaders. Without one, Overbar draws them on the CPU, spread across all your cores.
+Each look is drawn at your window's own size, so the scanlines and masks land on whole screen pixels. On Windows and Linux the graphics chip draws them as shaders, so a laptop on battery keeps up. Without a working OpenGL, and on macOS and handhelds, Overbar draws them on the CPU, spread across all your cores. `OVERBAR_GPU=0` picks the CPU.
 
 The **custom** CRT look is set in the settings file: `*_custom_scanline_darkness` (0 to 1), `*_custom_gamma`, `*_custom_mask_strength` (0 to 0.3) and `*_custom_sharpness` (0 is soft, 1 is crisp).
 
