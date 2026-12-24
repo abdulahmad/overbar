@@ -217,20 +217,26 @@ static int gpu_wanted(const ob_host *h)
 #else
     const char *e = getenv("OVERBAR_GPU"), *named = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
     if (h->profile == OB_PROFILE_HANDHELD || (e && !strcmp(e, "0"))) return 0;
-    return !named || !*named || !strcmp(named, "opengl");
+    if (named && *named && strcmp(named, "opengl")) return 0;
+    /* tried on a window never shown: one that had OpenGL on it cannot be handed to Direct3D afterwards */
+    SDL_Window *w = SDL_CreateWindow("overbar", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_SKIP_TASKBAR);
+    SDL_GLContext c = w ? SDL_GL_CreateContext(w) : NULL;
+    int ok = c && ob_gl_attach(e && !strcmp(e, "1"));
+    if (c) SDL_GL_DeleteContext(c);
+    if (w) SDL_DestroyWindow(w);
+    return ok;
 #endif
 }
 
 static int gpu_open(Uint32 rflags)
 {
-    const char *e = getenv("OVERBAR_GPU");
     SDL_RendererInfo info;
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
     P.ren = SDL_CreateRenderer(P.win, -1, rflags);
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "");
     if (!P.ren) return 0;
-    if (SDL_GetRendererInfo(P.ren, &info) == 0 && info.name && !strcmp(info.name, "opengl") && ob_gl_attach(e && !strcmp(e, "1"))) return 1;
-    SDL_DestroyRenderer(P.ren);                             /* no driver, or an old one: SDL's usual renderer, and the processor */
+    if (SDL_GetRendererInfo(P.ren, &info) == 0 && info.name && !strcmp(info.name, "opengl") && ob_gl_attach(1)) return 1;
+    SDL_DestroyRenderer(P.ren);                             /* (the try before said it would work) */
     P.ren = NULL;
     return 0;
 }
